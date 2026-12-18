@@ -99,6 +99,24 @@ show that each time step converged. For a steady solver such as `simpleFoam`,
 check that the residuals have fallen and that the monitored quantity has
 stopped changing.
 
+### Check that a case reached a steady state
+
+A transient solver reports `End` at its end time whether or not the flow has
+stopped changing. `python -m foamscope.steady` checks a finished case:
+
+```bash
+python -m foamscope.steady cases/<name>                           # every function object
+python -m foamscope.steady cases/<name> --series bobTorque/moment # one only
+python -m foamscope.steady cases/<name> --tol 1e-5 --window 0.2   # stricter, longer window
+```
+
+For each column of each function object's newest run (`solverInfo` excepted),
+the change is the range over the last `--window` fraction of the run (default
+0.1) divided by the largest final value in the same file. The case is steady
+when every change is at most `--tol` (default 1e-4). The exit status is 0 when
+steady, 1 when not, and 2 when there is nothing to check, so a script can stop
+or warn. For a steady solver, the window counts iterations.
+
 ### Show a 2D case in ParaView
 
 `foam-pv` opens a case in ParaView with a publication view already set up:

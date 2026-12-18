@@ -21,6 +21,7 @@ pip install -e ".[examples,test]"         # the package (editable), PyFoam, matp
 pytest                                    # tests in tests/
 foam-monitor cases/<name>                 # live plots of postProcessing .dat files (python -m foamscope.monitor)
 foam-pv cases/<name> [--save]             # ParaView publication view (python -m foamscope.pv)
+python -m foamscope.steady cases/<name>   # exit 1 if a function object output still changed over the last 10 %
 python examples/geometry/annulus.py --help   # mesh builders also run standalone
 
 cd examples/annulus_stream-plane          # PyFoam commands run from the base case folder
