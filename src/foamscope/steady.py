@@ -11,9 +11,15 @@ part of the run with the final values:
 
 For each column, the change is the range (largest minus smallest value) over
 the last `window` fraction of the run, divided by the largest final value in
-the same file. The case is steady when every change is at most `tol`. Columns
-that are only numerical noise next to the largest one in their file are left
-out, as in the monitor. For a steady solver, the window counts iterations.
+the same file. The case is steady when every change is at most `tol`.
+
+Columns that are only numerical noise are left out, such as the force on a
+concentric cylinder, which is zero up to round-off and solver tolerance. A
+column is noise when, over the window, it is below a millionth of the largest
+value in the whole case, or it changes sign and is below a thousandth of that
+value. Columns below a millionth of the largest column in their own file are
+left out too, as in the monitor. For a steady solver, the window counts
+iterations.
 
 Exit status: 0 steady, 1 not steady, 2 nothing to check.
 """
@@ -25,29 +31,58 @@ from foamscope.monitor import NOISE_RATIO, find_series, read_dat
 
 TOL = 1e-4
 WINDOW = 0.1
+# A column that changes sign over the window and stays below this fraction of
+# the largest value in the case is noise around zero.
+ZERO_RATIO = 1e-3
 
 
-def changes(columns, window=WINDOW):
+def _window_start(time, window):
+    """Index of the first row in the last `window` fraction of the run."""
+    t_from = time[-1] - window * (time[-1] - time[0])
+    return next(i for i, t in enumerate(time) if t >= t_from)
+
+
+def window_peak(columns, window=WINDOW):
+    """Largest magnitude of any column (Time excepted) over the window; 0 if none."""
+    time = columns.get("Time")
+    if not time:
+        return 0.0
+    first = _window_start(time, window)
+    return max((abs(x) for n, v in columns.items() if n != "Time" for x in v[first:]), default=0.0)
+
+
+def _is_noise(values, case_peak):
+    """True if `values` (one column over the window) are noise next to `case_peak`."""
+    peak = max(abs(x) for x in values)
+    if peak < NOISE_RATIO * case_peak:
+        return True
+    return min(values) < 0.0 < max(values) and peak < ZERO_RATIO * case_peak
+
+
+def changes(columns, window=WINDOW, case_peak=0.0):
     """Return {column: relative change over the last `window` of the run}.
 
-    Returns {} when the file has fewer than two rows in the window.
+    Columns that are noise next to `case_peak` (the largest value in the case
+    over the window) are left out. Returns {} when the file has fewer than two
+    rows in the window, or no column is left.
     """
     columns = dict(columns)
     time = columns.pop("Time", None)
     if not time or not columns:
         return {}
-    t_end = time[-1]
-    t_from = t_end - window * (t_end - time[0])
-    first = next(i for i, t in enumerate(time) if t >= t_from)
+    first = _window_start(time, window)
     if len(time) - first < 2:
         return {}
 
     peak = {n: max(abs(x) for x in v) for n, v in columns.items()}
     top = max(peak.values())
-    if top == 0.0:
-        return {n: 0.0 for n in columns}
-    kept = {n: v for n, v in columns.items() if peak[n] >= NOISE_RATIO * top}
-    scale = max(abs(v[-1]) for v in kept.values()) or top
+    kept = {n: v for n, v in columns.items()
+            if peak[n] >= NOISE_RATIO * top and not _is_noise(v[first:], case_peak)}
+    if not kept:
+        return {}
+    scale = max(abs(v[-1]) for v in kept.values()) or max(peak[n] for n in kept)
+    if scale == 0.0:
+        return {n: 0.0 for n in kept}
     return {n: (max(v[first:]) - min(v[first:])) / scale for n, v in kept.items()}
 
 
@@ -57,14 +92,19 @@ def check(case, tol=TOL, window=WINDOW, series=None):
     Returns a list of (series, worst column, change, steady), one per series
     checked. `series` limits the check to the named ones ('object/file').
     """
-    results = []
+    data = {}
     for key, paths in sorted(find_series(case).items()):
         if series and key not in series:
             continue
         columns = read_dat(paths)
         if any(n.endswith("_initial") for n in columns):  # solverInfo
             continue
-        change = changes(columns, window)
+        data[key] = columns
+    case_peak = max((window_peak(c, window) for c in data.values()), default=0.0)
+
+    results = []
+    for key, columns in data.items():
+        change = changes(columns, window, case_peak)
         if not change:
             continue
         worst = max(change, key=change.get)

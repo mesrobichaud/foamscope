@@ -113,7 +113,10 @@ python -m foamscope.steady cases/<name> --tol 1e-5 --window 0.2   # stricter, lo
 For each column of each function object's newest run (`solverInfo` excepted),
 the change is the range over the last `--window` fraction of the run (default
 0.1) divided by the largest final value in the same file. The case is steady
-when every change is at most `--tol` (default 1e-4). The exit status is 0 when
+when every change is at most `--tol` (default 1e-4). Columns that are only
+numerical noise, such as the force on a concentric cylinder, are left out: over
+the window they are below a millionth of the largest value in the case, or they
+change sign and stay below a thousandth of it. The exit status is 0 when
 steady, 1 when not, and 2 when there is nothing to check, so a script can stop
 or warn. For a steady solver, the window counts iterations.
 

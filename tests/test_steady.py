@@ -34,6 +34,27 @@ def test_steady_and_not_steady(tmp_path):
     assert main([str(tmp_path / "rising")]) == 1
 
 
+def test_round_off_file_ignored(tmp_path):
+    """A force that is zero up to round-off and solver tolerance (concentric cylinder) is not checked:
+    x swings across zero at 1e-4 of the torque, y stays positive at round-off level."""
+    write_moment(tmp_path, [1e-8] * 20)
+    path = tmp_path / "postProcessing/torque/0/force.dat"
+    path.write_text("# Force\n#\n# Time\ttotal_x\ttotal_y\ttotal_z\n"
+                    + "".join(f"{i + 1}\t{(-1) ** i * 1e-12}\t{2e-15 * (i % 3)}\t0\n" for i in range(20)))
+    assert [r[0] for r in check(tmp_path)] == ["torque/moment"]
+    assert main([str(tmp_path)]) == 0
+
+
+def test_converging_force_is_checked(tmp_path):
+    """A small force that is still changing, without crossing zero, is checked."""
+    write_moment(tmp_path, [1e-8] * 20)
+    path = tmp_path / "postProcessing/torque/0/force.dat"
+    path.write_text("# Force\n#\n# Time\ttotal_x\ttotal_y\ttotal_z\n"
+                    + "".join(f"{i + 1}\t{1e-12 * (1 + i)}\t0\t0\n" for i in range(20)))
+    assert check(tmp_path)[0][:2] == ("torque/force", "total_x")
+    assert main([str(tmp_path)]) == 1
+
+
 def test_solver_info_ignored_and_nothing_to_check(tmp_path):
     path = tmp_path / "postProcessing/residuals/0/solverInfo.dat"
     path.parent.mkdir(parents=True)
