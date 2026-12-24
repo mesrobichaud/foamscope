@@ -198,8 +198,11 @@ shear.plot_cdf(ax, wall, label="wall")
 
 The shear rate is `sqrt(2 D:D)`, where `D` is the symmetric part of `grad(U)`.
 OpenFOAM's viscosity models use the same definition. `wall_samples` uses every
-patch of type `wall` unless you give `patches=`. `plot_density` plots the
-fraction of the volume or area per decade of shear rate.
+patch of type `wall` unless you give `patches=`. It gives the shear rate along
+the wall, and leaves out the wall-normal velocity gradient. That gradient is zero
+in the exact solution, but the computed value is not zero on a rotating curved
+wall. `plot_density` plots the fraction of the volume or area per decade of shear
+rate.
 
 `write_fields` runs `postProcess` through the `openfoam` command of
 openfoam-app. Without that command, run it yourself in an OpenFOAM shell:

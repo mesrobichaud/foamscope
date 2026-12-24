@@ -11,8 +11,8 @@ shear.py -- distribution of shear rate in an OpenFOAM case, in the fluid volume 
 
 The shear rate is gamma_dot = sqrt(2 D:D), with D the symmetric part of grad(U): the definition OpenFOAM's
 viscosity models use (sqrt(2) mag(symm(grad(U)))). grad(U) is OpenFOAM's own (postProcess -func "grad(U)"). On a
-wall, its normal component comes from the wall-normal velocity gradient (snGrad), so the wall values are the wall
-shear rate. In an axisymmetric wedge, the cell volumes already include the radius, so the volume distribution is
+wall, its normal component comes from the wall-normal velocity gradient (snGrad), and the wall values keep only the
+shear along the wall (see wall_shear_rate). In an axisymmetric wedge, the cell volumes already include the radius, so the volume distribution is
 that of the full annulus.
 """
 
@@ -70,6 +70,26 @@ def shear_rate(grad):
     return np.sqrt(2.0 * np.einsum("nij,nij->n", d, d))
 
 
+def wall_shear_rate(grad, normals):
+    """Shear rate along a no-slip wall: the size of the tangential part of 2 D.n, D = symm(grad U).
+
+    grad : (n, 9) velocity gradients on the wall faces. normals : (n, 3) face normals, of either sign.
+    """
+    # Why not sqrt(2 D:D), as in the fluid: on a no-slip wall the two are equal in the exact solution, because
+    # continuity makes the wall-normal gradient of the wall-normal velocity, d(u_n)/dn, zero. The computed d(u_n)/dn
+    # is not zero on a rotating curved wall, and sqrt(2 D:D) includes it. In concentric Couette flow at 892 rpm with
+    # 20 cells across the gap, d(u_n)/dn was 10 % of the shear rate at the bob, which made sqrt(2 D:D) 1.1 % too high;
+    # the shear along the wall was within 0.1 % of the exact value. The error grows with speed and falls slowly with
+    # cell size. The likely cause (not proven) is the zeroGradient pressure condition, which ignores the centripetal
+    # pressure gradient rho u^2/r at the wall. The magnitude of OpenFOAM's wallShearStress has the same error.
+    g = np.asarray(grad, dtype=float).reshape(-1, 3, 3)
+    n = np.asarray(normals, dtype=float)
+    n = n / np.linalg.norm(n, axis=1, keepdims=True)
+    t = np.einsum("nij,nj->ni", g + g.transpose(0, 2, 1), n)            # 2 D.n
+    t -= np.einsum("ni,ni->n", t, n)[:, None] * n                       # remove the wall-normal part
+    return np.linalg.norm(t, axis=1)
+
+
 def wall_patches(case):
     """Names of the patches of type wall, from constant/polyMesh/boundary (read directly: PyFoam calls tput)."""
     text = (Path(case) / "constant" / "polyMesh" / "boundary").read_text()
@@ -89,13 +109,16 @@ def volume_samples(case, time="latest"):
 
 
 def wall_samples(case, time="latest", patches=None):
-    """Shear rate of every wall face, weighted by its area. patches: names, or None for all wall patches."""
+    """Shear rate along the wall of every wall face, weighted by its area (see wall_shear_rate).
+
+    patches : names of no-slip wall patches, or None for all wall patches.
+    """
     rates, areas, labels, t = [], [], [], None
     for name in patches or wall_patches(case):
         patch, t = post.read_patch(case, name, time)
         if GRAD not in patch.cell_data:
             raise KeyError(f"{GRAD} not on patch {name} in {case}; run shear.write_fields(case) first")
-        rates.append(shear_rate(patch.cell_data[GRAD]))
+        rates.append(wall_shear_rate(patch.cell_data[GRAD], patch.face_normals))
         areas.append(np.asarray(patch.compute_cell_sizes(length=False, area=True, volume=False)["Area"]))
         labels.append(np.full(patch.n_cells, name))
     return Samples(np.concatenate(rates), np.concatenate(areas), t, np.concatenate(labels))

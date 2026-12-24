@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from foamscope.shear import Samples, distribution, fraction_below, quantiles, shear_rate
+from foamscope.shear import Samples, distribution, fraction_below, quantiles, shear_rate, wall_shear_rate
 
 
 def samples(rates, weights):
@@ -25,6 +25,15 @@ def test_shear_rate():
     ]
     expected = [g, g, 0.0, np.sqrt(3) * e]
     assert shear_rate(np.reshape(gradients, (-1, 9))) == pytest.approx(expected)
+
+
+def test_wall_shear_rate_ignores_the_wall_normal_gradient():
+    # Wall with normal y. Rows are the direction of the derivative: d/dy of (u_x, u_y, u_z) = (3, e, 4).
+    for e in (0.0, 2.0):
+        gradient = np.reshape([[0, 0, 0], [3, e, 4], [0, 0, 0]], (1, 9))
+        for normal in ([[0, 1, 0]], [[0, -2, 0]]):
+            assert wall_shear_rate(gradient, normal) == pytest.approx([5.0])
+    assert shear_rate(gradient)[0] > 5.0
 
 
 def test_quantiles_are_weighted():
