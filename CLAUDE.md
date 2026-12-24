@@ -52,3 +52,7 @@ A new parameter touches `default.parameters`, then `derivedParameters.py` if it 
 - `monitor.find_series` returns only the newest run of each function object. On a re-run, OpenFOAM writes `<name>_<startTime>.dat` beside the old file. `monitor.read_dat` joins the files of a restart.
 - `examples/geometry/common.py` holds the default dimensions and sizing helpers shared by the mesh builders. It is not part of the package. Builders must write MSH 2.2 ASCII. Gmsh physical-group names become OpenFOAM patch names.
 - The annulus-2D mesh is one cell thick in z, with `frontAndBack` of type `empty`. The `bobTorque` output is for that thickness, not per unit length.
+
+## Figure notes
+
+- Figures shall be produced in pdf form to the page width (6.375in) unless otherwise specified. Units shall be written in axis labels using round brackets, e.g., Quantity (units). 
