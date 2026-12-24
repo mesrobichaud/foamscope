@@ -32,7 +32,7 @@ pip install -e ".[examples]"
 ```
 
 This installs PyFoam, matplotlib, pyvista and the package, adds the
-`foam-monitor` and `foam-pv` commands, and, through the `examples` extra,
+`foam-monitor`, `foam-pv` and `foam-history` commands, and, through the `examples` extra,
 installs gmsh for the mesh builder in `examples/geometry/`. Leave out
 `[examples]` (`pip install -e .`) if you only need the tools. The package is
 installed in editable mode, so changes under `src/` apply without
@@ -119,6 +119,75 @@ the window they are below a millionth of the largest value in the case, or they
 change sign and stay below a thousandth of it. The exit status is 0 when
 steady, 1 when not, and 2 when there is nothing to check, so a script can stop
 or warn. For a steady solver, the window counts iterations.
+
+### Keep a history of runs
+
+`foamscope.history` keeps one log of every study and case run in a project,
+with timestamps. The project is the git repository that holds the base case
+folders. The log is `run-history.jsonl` at the repository root, so the runs of
+every base case are in one file, and the file is kept when cases are deleted
+or regenerated. Outside a git repository, the log is in the base case folder.
+The file is small, so you can commit it to keep the history with the project.
+
+A sweep script writes one record when a study starts and finishes, and one
+when each case starts and finishes. Run it from the base case folder:
+
+```bash
+python -m foamscope.history log --event sweep-start --study rpm_sweep --solver pimpleFoam --args="rpm_sweep --start previous"
+python -m foamscope.history log --event case-start --study rpm_sweep --case r100 --solver pimpleFoam
+pimpleFoam -case cases/rpm_sweep/r100 > cases/rpm_sweep/r100/log.pimpleFoam
+python -m foamscope.history log --event case-finish --study rpm_sweep --case r100 --solver pimpleFoam --status $?
+```
+
+`--event` is one of `sweep-start`, `sweep-finish`, `case-start` and
+`case-finish`. `--base-case` gives the base case folder when the script is not
+run from it, `--log` writes to another file, and `--note` adds free text. If
+the record cannot be written, `log` prints a warning and exits with status 0,
+so it never stops a sweep. Write `--args=...` with `=` when the value starts
+with `-`.
+
+Each line of the file is one JSON record with these fields:
+
+| Field | Holds |
+|---|---|
+| `time` | Local time with its UTC offset, e.g. `2026-12-24T10:15:03-05:00` |
+| `event` | `sweep-start`, `sweep-finish`, `case-start` or `case-finish` |
+| `base_case` | Base case folder relative to the project root, e.g. `examples/annulus_stream-plane` |
+| `study`, `case`, `solver` | As given |
+| `status` | Exit status, for a finish event |
+| `wall_time_s` | Seconds since the matching start event, for a finish event. Empty if the log has no start event for it |
+| `args`, `note` | As given |
+| `host` | Name of the computer |
+| `commit` | Short hash of the repository's current commit |
+| `dirty` | `true` if a tracked file in the repository has uncommitted changes, or the base case folder holds untracked files. Changes to the log itself and to gitignored cases do not count |
+
+`foam-history` prints the log as a table:
+
+```bash
+foam-history                              # the project that holds the current folder
+foam-history path/to/project              # any folder in another project
+foam-history --base-case annulus_stream-plane --study rpm_sweep --last 20
+foam-history --log other-history.jsonl
+```
+
+```
+time                 base case                      study      case  event         status  wall     commit   details
+2026-12-24 10:15:03  examples/annulus_stream-plane  rpm_sweep        sweep-start                    8e652bf  pimpleFoam rpm_sweep --start previous
+2026-12-24 10:15:04  examples/annulus_stream-plane  rpm_sweep  r100  case-start                     8e652bf
+2026-12-24 10:45:09  examples/annulus_stream-plane  rpm_sweep  r100  case-finish   ok      0:30:05  8e652bf
+2026-12-24 10:45:10  examples/annulus_stream-plane  rpm_sweep  r200  case-start                     8e652bf
+2026-12-24 10:52:41  examples/annulus_stream-plane  rpm_sweep  r200  case-finish   exit 1  0:07:31  8e652bf  did not converge or reach the end time
+2026-12-24 10:52:41  examples/annulus_stream-plane  rpm_sweep        sweep-finish  exit 1  0:37:38  8e652bf
+```
+
+The details column shows the solver and the options of a `sweep-start` record,
+and the note of any other record.
+
+`--base-case` matches the full path or its last folders, so
+`annulus_stream-plane` matches `examples/annulus_stream-plane`. `--study`,
+`--case` and `--base-case` can be combined. `--last N` shows the last N
+records that match. A `*` after the commit means the repository was dirty.
+`foam-history` is the same as `python -m foamscope.history`.
 
 ### Show a 2D case in ParaView
 

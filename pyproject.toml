@@ -23,6 +23,7 @@ test = ["pytest"]
 [project.scripts]
 foam-monitor = "foamscope.monitor:main"
 foam-pv = "foamscope.pv:main"
+foam-history = "foamscope.history:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

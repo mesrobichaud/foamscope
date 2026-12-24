@@ -8,6 +8,9 @@
 # pip install -e .
 *.egg-info/
 
+# Run history of the example runs (foam-history): local to each computer
+/run-history.jsonl
+
 # Meshes -- regenerate with the builders in examples/geometry/
 *.msh
 
