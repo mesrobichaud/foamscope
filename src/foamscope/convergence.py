@@ -34,8 +34,13 @@ def gci(values, cells, dim=2, safety=1.25, tol=1e-10, max_iter=100):
         error_fine : relative change from medium to fine, |(f1 - f2) / f1|
         error_extrapolated : relative difference between fine and extrapolated
         gci_fine : relative uncertainty band on the fine-mesh value
-        oscillatory : True if the values go up and down with refinement. The
-            order and GCI are then unreliable; add a mesh or refine further.
+        oscillatory : True if (f3 - f2) / (f2 - f1) < 0, which Celik et al.
+            take as an indication of oscillatory convergence. p and the GCI
+            are still computed (from absolute values); Celik et al. ask that
+            the share of oscillatory cases be reported.
+
+    Raises ValueError if the medium and fine values are equal: the procedure
+    does not work when a difference is zero.
     """
     f3, f2, f1 = (float(v) for v in values)
     n3, n2, n1 = (float(n) for n in cells)
