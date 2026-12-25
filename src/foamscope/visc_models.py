@@ -26,6 +26,9 @@ Models:
 
 - The single-phase fits compiled by Cho and Kensey (1991), Biorheology 28.
 
+- A high-shear (asymptotic) viscosity as a cubic in hematocrit, for a
+  quasi-Newtonian model: a constant viscosity that depends on hematocrit only.
+
 Each model's coefficients are a named parameter set (a dict) below; a set is
 chosen with the `variant` (Quemada) or `params` (MKM5, MKM9) argument, by name or as a
 dict. Hematocrit is a fraction (0.45, not 45). Viscosities are in mPa s.
@@ -296,6 +299,25 @@ def power_law(g, m=0.42, n=0.61):
 def power_law_davies(g):
     """Davies et al.: power law up to 226.5 1/s, constant 0.04 poise above."""
     return np.where(g <= 226.5, 0.35 * _POISE * g ** (0.60 - 1.0), 0.04 * _POISE)
+
+
+# --- High-shear viscosity (quasi-Newtonian) ------------------------------------------------------------------------
+
+HIGH_SHEAR_CUBIC = (1.4175, 5.878, -15.98, 31.964)     # mPa s; coefficients of 1, hct, hct^2, hct^3 (Guyton, 37 C)
+
+
+def high_shear_viscosity(hct, coef=HIGH_SHEAR_CUBIC):
+    """High-shear (asymptotic) viscosity of blood at 37 C in mPa s, a cubic in hematocrit:
+
+        mu_inf = 31.964 hct^3 - 15.98 hct^2 + 5.878 hct + 1.4175
+
+    From Guyton, Textbook of Medical Physiology. A quasi-Newtonian model uses it as a constant viscosity that depends
+    on hematocrit only. At hct 0 it gives 1.4175 mPa s, the plasma viscosity of the fit. There is no temperature
+    correction: the fit is for 37 C. Accepts scalars or NumPy arrays.
+    """
+    hct = np.asarray(hct, dtype=float)
+    _check_fraction(hct)
+    return _cubic(coef, hct)
 
 
 # --- OpenFOAM and geometry helpers ---------------------------------------------------------------------------------
