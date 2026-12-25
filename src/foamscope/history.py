@@ -9,7 +9,7 @@ starting or finishing.
 
     foam-history                                  # every record of the project around the current folder
     foam-history simulations --study rpm_sweep --last 20
-    foam-history --base-case annulus_span-plane
+    foam-history --base-case annulus_wedge
     python -m foamscope.history log --event case-start --study rpm_sweep --case r100 --solver pimpleFoam
 
 `log` is for scripts; foam-sweep writes its records directly. It is run from the base case
@@ -46,7 +46,7 @@ def log_path(folder=".", log=None):
 
 
 def base_case_name(base_case=".", root=None):
-    """Path of the base case folder relative to the project root, e.g. 'simulations/annulus_span-plane'.
+    """Path of the base case folder relative to the project root, e.g. 'simulations/annulus_wedge'.
 
     The folder name if the base case is the project root or lies outside it.
     """
@@ -176,7 +176,7 @@ def select(records, base_case=None, study=None, case=None, last=None):
     """Records that match every filter given, then only the last `last` of them.
 
     `base_case` matches the full relative path or its final folders, so
-    'annulus_span-plane' matches 'simulations/annulus_span-plane'.
+    'annulus_wedge' matches 'simulations/annulus_wedge'.
     """
     def keep(r):
         b = r.get("base_case") or ""
@@ -261,7 +261,7 @@ def main(argv=None):
                     help="any folder in the project (default: .)")
     ap.add_argument("--log", metavar="PATH",
                     help=f"history file (default: {LOG_NAME} at the project root)")
-    ap.add_argument("--base-case", help="only this base case, e.g. annulus_span-plane")
+    ap.add_argument("--base-case", help="only this base case, e.g. annulus_wedge")
     ap.add_argument("--study", help="only this study")
     ap.add_argument("--case", help="only this case")
     ap.add_argument("--last", type=int, metavar="N", help="only the last N records shown")
