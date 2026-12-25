@@ -312,8 +312,8 @@ def high_shear_viscosity(hct, coef=HIGH_SHEAR_CUBIC):
         mu_inf = 31.964 hct^3 - 15.98 hct^2 + 5.878 hct + 1.4175
 
     From Guyton, Textbook of Medical Physiology. A quasi-Newtonian model uses it as a constant viscosity that depends
-    on hematocrit only. At hct 0 it gives 1.4175 mPa s, the plasma viscosity of the fit. There is no temperature
-    correction: the fit is for 37 C. Accepts scalars or NumPy arrays.
+    on hematocrit only. Use it at physiological hematocrit only: the constant term is a fitting coefficient, not the
+    plasma viscosity. There is no temperature correction: the fit is for 37 C. Accepts scalars or NumPy arrays.
     """
     hct = np.asarray(hct, dtype=float)
     _check_fraction(hct)
