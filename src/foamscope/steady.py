@@ -112,6 +112,13 @@ def check(case, tol=TOL, window=WINDOW, series=None):
     return results
 
 
+def report(case, results, tol=TOL, window=WINDOW):
+    """One line per result of check(), as printed by the command line."""
+    return [f"{case}: {key} {column} changed by {change:.2e} over the last {window:.0%} of the run "
+            f"(tolerance {tol:g}): {'steady' if steady else 'NOT STEADY'}"
+            for key, column, change, steady in results]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[1],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -128,10 +135,7 @@ def main(argv=None):
     if not results:
         print(f"{args.case}: no function object output to check", file=sys.stderr)
         return 2
-    for key, column, change, steady in results:
-        verdict = "steady" if steady else "NOT STEADY"
-        print(f"{args.case}: {key} {column} changed by {change:.2e} over the last "
-              f"{args.window:.0%} of the run (tolerance {args.tol:g}): {verdict}")
+    print("\n".join(report(args.case, results, args.tol, args.window)))
     return 0 if all(r[3] for r in results) else 1
 
 

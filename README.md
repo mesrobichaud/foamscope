@@ -32,7 +32,7 @@ pip install -e ".[examples]"
 ```
 
 This installs PyFoam, matplotlib, pyvista and the package, adds the
-`foam-monitor`, `foam-pv`, `foam-stat`, `foam-history` and `foam-remote` commands, and, through the `examples` extra,
+`foam-monitor`, `foam-pv`, `foam-stat`, `foam-sweep`, `foam-history` and `foam-remote` commands, and, through the `examples` extra,
 installs gmsh for the mesh builder in `examples/geometry/`. Leave out
 `[examples]` (`pip install -e .`) if you only need the tools. The package is
 installed in editable mode, so changes under `src/` apply without
@@ -172,8 +172,10 @@ every base case are in one file, and the file is kept when cases are deleted
 or regenerated. Outside a git repository, the log is in the base case folder.
 The file is small, so you can commit it to keep the history with the project.
 
-A sweep script writes one record when a study starts and finishes, and one
-when each case starts and finishes. Run it from the base case folder:
+`foam-sweep` (see [Sweep a parameter](#7-sweep-a-parameter)) writes one
+record when a study starts and finishes, and one when each case starts and
+finishes. Your own scripts can write the same records with `log`, run from
+the base case folder:
 
 ```bash
 python -m foamscope.history log --event sweep-start --study rpm_sweep --solver pimpleFoam --args="rpm_sweep --start previous"
@@ -660,19 +662,55 @@ To rebuild only the mesh, run `./meshCreate.sh` inside the case.
 
 ### 7. Sweep a parameter
 
-Loop over values in the shell:
+A study is a table of cases in `studies/<study>.cases`. The first row is the
+header: `name`, then the parameters to vary. Each parameter must be in
+`default.parameters`. Settings shared by every case of the study go in
+`studies/<study>.parameters` (optional, same syntax as above).
 
-```bash
-for e in 0.0 0.1 0.2 0.3 0.4; do
-  pyFoamPrepareCase.py cases/ecc_$e --clone-case=base/annulus-2D \
-      --values-string="{'eccentricity_mm':$e}"
-  (cd cases/ecc_$e && pimpleFoam > log.pimpleFoam)
-done
+```
+// studies/rpm_sweep.cases
+name  speed_rpm
+r100  100
+r200  200
+r300  300
 ```
 
-`foam-monitor cases` shows whichever case is running. PyFoam's
-`pyFoamRunParameterVariation.py` can also build and run a sweep from a
-`.variations` file.
+`foam-sweep` builds and runs every case, one after the other, from the base
+case folder:
+
+```bash
+foam-sweep rpm_sweep --dry-run              # print the cases and their parameters
+foam-sweep rpm_sweep                        # build and run cases/rpm_sweep/r100, r200, r300
+foam-sweep rpm_sweep --start previous       # start each case from the solution of the case above it
+foam-sweep rpm_fine --start cases/rpm_sweep # start each case from the case with the same name there
+foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-remote
+```
+
+- The solver is the `application` in the template's controlDict. It runs in
+  serial. A case is finished when `simpleFoam` reports convergence, or when
+  any other solver reaches its end time.
+- `--start` gives the initial fields: `rest` (the template's, default),
+  `previous` (only when all cases have the same mesh) or a folder of another
+  study. The fields are copied with `mapFields -mapMethod mapNearest`. A case
+  with no finished match in the folder starts from rest.
+- Each finished case is checked with `python -m foamscope.steady`. A case
+  whose function object outputs were still changing gets a warning and a
+  `NOT_STEADY` file with the report. The study goes on, and the exit status
+  at the end is 1. `--no-steady-check` skips the check, for a flow that is
+  meant to keep changing.
+- A finished case is skipped, so running the command again continues the
+  study. It stops at the first case that fails, does not finish, or exists
+  with other settings: the settings of each case are kept in its
+  `sweep.inputs`, and any change to the row, the study parameters or
+  `default.parameters` counts. Move such a case to the Trash to rebuild it.
+- `--build-only` runs no solver and skips case folders that exist. It can't
+  be combined with `--start previous`.
+- `--base` chooses the template when `base/` holds more than one.
+- The study and each solver run are added to the
+  [run history](#keep-a-history-of-runs).
+
+`foam-monitor cases/rpm_sweep` shows whichever case is running.
+`foam-sweep` is the same as `python -m foamscope.sweep`.
 
 ### 8. Run in parallel
 

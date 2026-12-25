@@ -12,7 +12,7 @@ starting or finishing.
     foam-history --base-case annulus_span-plane
     python -m foamscope.history log --event case-start --study rpm_sweep --case r100 --solver pimpleFoam
 
-`log` is for scripts such as a sweep script. It is run from the base case
+`log` is for scripts; foam-sweep writes its records directly. It is run from the base case
 folder (or given --base-case) and never fails: if the record cannot be
 written, it prints a warning and exits with status 0.
 """

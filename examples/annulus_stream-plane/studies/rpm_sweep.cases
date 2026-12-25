@@ -1,0 +1,6 @@
+// Bob speed sweep. From examples/annulus_stream-plane, in the OpenFOAM shell:
+//   foam-sweep rpm_sweep --start previous
+name  speed_rpm
+r100  100
+r200  200
+r300  300

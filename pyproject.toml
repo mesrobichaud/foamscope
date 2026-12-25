@@ -27,6 +27,7 @@ foam-pv = "foamscope.pv:main"
 foam-history = "foamscope.history:main"
 foam-remote = "foamscope.remote:main"
 foam-stat = "foamscope.stats:main"
+foam-sweep = "foamscope.sweep:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

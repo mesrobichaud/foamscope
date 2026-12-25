@@ -26,6 +26,7 @@ foam-stat <folder> FIELD[:comp] [--patch P | --line P0 P1] --stat max|min|absmax
 foam-stat <folder> --dat rotorSideTorque/moment:total_z   # last value of a function object output
 foam-history [folder] [--base-case B] [--study S] [--last N]   # table of run-history.jsonl at the git repository root (python -m foamscope.history)
 python -m foamscope.history log --event case-start --study S --case C   # add a record; for sweep scripts, never fails
+foam-sweep STUDY [--start rest|previous|FOLDER] [--build-only] [--dry-run]   # build and run studies/STUDY.cases, from the base case folder (python -m foamscope.sweep)
 foam-remote push|run|status|pull cases/<name>   # run a case on a server over ssh (python -m foamscope.remote)
 python examples/geometry/annulus.py --help   # mesh builders also run standalone
 
@@ -56,6 +57,7 @@ A new parameter touches `default.parameters`, then `derivedParameters.py` if it 
 - `shear.write_fields` runs `postProcess -funcs '(grad(U) writeCellVolumes)'` through the `openfoam` launcher. `volume_samples` and `wall_samples` raise `KeyError` until it has run for that time.
 - `monitor.find_series` returns only the newest run of each function object. On a re-run, OpenFOAM writes `<name>_<startTime>.dat` beside the old file. `monitor.read_dat` joins the files of a restart.
 - `history.log_event` appends one JSON line to `run-history.jsonl` at the git repository root above the base case (the base case folder outside git), so one file holds every base case of a project. It must never raise: a sweep calls it between runs. The wall time of a finish event is measured from the matching start event in the file.
+- `sweep` keeps the settings of each case in `sweep.inputs` (the values string, then the study parameters and `default.parameters` without comments). A case whose file differs is refused, so changing that format makes every existing case count as built with other settings. Tests replace `subprocess.run` and `shutil.which` with fakes.
 - `remote` goes through the system `ssh` and `rsync` only (BatchMode, no `--delete`). It must not store credentials, delete files on the server, or stop runs. Server settings are in `foamscope-remote.toml` at the project root, which is machine-specific and not committed. Tests replace `subprocess.run` with a fake runner.
 - `examples/geometry/common.py` holds the default dimensions and sizing helpers shared by the mesh builders. It is not part of the package. Builders must write MSH 2.2 ASCII. Gmsh physical-group names become OpenFOAM patch names.
 - The annulus-2D mesh is one cell thick in z, with `frontAndBack` of type `empty`. The `bobTorque` output is for that thickness, not per unit length.
