@@ -54,6 +54,29 @@ class RemoteError(Exception):
     """A problem that stops the command; the message says what to do."""
 
 
+_step_shown = False
+
+
+def step(text):
+    """Say what a command is doing. In a terminal each step replaces the one before; otherwise one line each."""
+    global _step_shown
+    if sys.stdout.isatty():
+        sys.stdout.write("\r\033[K" + text)
+        sys.stdout.flush()
+        _step_shown = True
+    else:
+        print(text, flush=True)
+
+
+def clear_step():
+    """Remove the last step line from the terminal, before the final message or an error."""
+    global _step_shown
+    if _step_shown:
+        sys.stdout.write("\r\033[K")
+        sys.stdout.flush()
+        _step_shown = False
+
+
 # --- Configuration -------------------------------------------------------------------------------------------------
 
 def load_config(folder=".", overrides=None):
@@ -275,10 +298,12 @@ def push(case, cfg, force=False, runner=subprocess.run):
     if not (case / "system" / "controlDict").exists():
         raise RemoteError(f"{case} is not an OpenFOAM case (no system/controlDict)")
     host, path = cfg["host"], remote_path(case, cfg)
+    step(f"checking {host}...")
     if _exists(host, path, runner) and not force:
         raise RemoteError(f"{host}:{path} exists already. Give --force to copy over it; files there that are "
                           "not in the local case are kept.")
     ssh(host, f"mkdir -p {shlex.quote(str(path))}", runner)
+    step(f"copying {short_name(case)} to {host}...")
     rsync(f"{case}/", f"{host}:{path}/", runner, options=["--exclude", STATE_NAME])
     return path
 
@@ -328,6 +353,7 @@ def run(case, cfg, runner=subprocess.run):
     host, path = cfg["host"], remote_path(case, cfg)
     if not _exists(host, path, runner):
         push(case, cfg, runner=runner)
+    step(f"starting {solver} on {host}...")
     script = path / SCRIPT_NAME
     ssh(host, f"cat > {shlex.quote(str(script))}", runner,
         input=run_script(solver, np, cfg["env"], cfg["mpirun"]))
@@ -382,10 +408,12 @@ def pull(case, cfg, outputs=False, force=False, runner=subprocess.run):
                                      session=session_name(remote_path(case, cfg)), solver=solver_name(case),
                                      np=cfg["np"], finish_logged=True)
     host, path = state["host"], PurePosixPath(state["remote"])
+    step(f"checking {host}...")
     if not _exists(host, path, runner):
         raise RemoteError(f"{host}:{path} does not exist")
     source = f"{host}:{path}/"
     if outputs:
+        step(f"copying the logs and postProcessing/ from {host}...")
         rsync(source, f"{case}/", runner, options=["--include", "log.*", "--exclude", "*"])
         if _exists(host, path / "postProcessing", runner):
             rsync(f"{host}:{path / 'postProcessing'}/", f"{case / 'postProcessing'}/", runner)
@@ -394,10 +422,12 @@ def pull(case, cfg, outputs=False, force=False, runner=subprocess.run):
     if info["running"] and not force:
         raise RemoteError(f"{case} is still running on {host}; use --outputs, or --force to copy it anyway")
     if _exists(host, path / "processor0", runner):
+        step(f"reconstructing on {host} (reconstructPar -newTimes)...")
         script = f"{cfg['env'].strip()}\nreconstructPar -newTimes > log.reconstructPar 2>&1"
         done = ssh(host, f"cd {shlex.quote(str(path))} && bash -c {shlex.quote(script)}", runner, check=False)
         if done.returncode != 0:
             raise RemoteError(f"reconstructPar failed on {host}; see {path}/log.reconstructPar")
+    step(f"copying {short_name(case)} from {host}...")
     rsync(source, f"{case}/", runner,
           options=["--exclude", "processor*", "--exclude", SCRIPT_NAME, "--exclude", EXIT_NAME])
     _record_finish(case, state, info)
@@ -448,16 +478,20 @@ def main(argv=None):
         cfg = load_config(args.case, overrides)
         if args.command == "push":
             path = push(args.case, cfg, force=args.force)
+            clear_step()
             print(f"copied {args.case} to {cfg['host']}:{path}")
         elif args.command == "run":
             state = run(args.case, cfg)
+            clear_step()
             print(f"started {state['solver']} on {state['host']} ({state['np']} process"
                   f"{'es' if state['np'] > 1 else ''}), tmux session {state['session']}")
             print(f"watch: ssh {state['host']} tail -f {state['remote']}/log.{state['solver']}")
         elif args.command == "pull":
             pull(args.case, cfg, outputs=args.outputs, force=args.force)
+            clear_step()
             print(f"copied {'the outputs of ' if args.outputs else ''}{args.case} back from {cfg['host']}")
     except RemoteError as e:
+        clear_step()
         print(f"foam-remote: {e}", file=sys.stderr)
         return 1
     return 0
