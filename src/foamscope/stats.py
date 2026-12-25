@@ -26,6 +26,7 @@ import math
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -285,6 +286,8 @@ def main(argv=None):
     parser.add_argument("-n", type=int, default=200, help="number of segments along --line (default 200)")
     parser.add_argument("--zero", type=float, default=0.0,
                         help="for crossings, skip values with magnitude at most this (default 0)")
+    parser.add_argument("--delay", type=float, default=0.75, metavar="SECONDS",
+                        help="pause between printed lines (default 0.75; 0 for none)")
     args = parser.parse_args(argv)
 
     if bool(args.field) == bool(args.dat):
@@ -303,7 +306,9 @@ def main(argv=None):
         return 2
 
     failed = 0
-    for case in cases:
+    for i, case in enumerate(cases):
+        if i and args.delay > 0:
+            time.sleep(args.delay)
         label = case_label(case, args.path)
         try:
             value = case_value(case, args.field, args.stat, args.patch, line, axis,

@@ -158,6 +158,8 @@ rpm500	-5.0622904e-08
 - Each case is read at its latest saved time, or the one nearest `--time`.
   A case that has no such field, patch or output prints `nan`, the reason goes
   to standard error, and the exit status is 1.
+- Lines are printed `--delay` seconds apart (default 0.75; `--delay 0` for
+  none).
 
 `foam-stat` is the same as `python -m foamscope.stats`.
 
