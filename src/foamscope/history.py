@@ -135,12 +135,12 @@ def wall_time(start, finish):
 
 
 def log_event(event, base_case=".", log=None, study=None, case=None, solver=None, status=None,
-              args=None, note=None, time=None):
+              args=None, note=None, time=None, host=None):
     """Append one record to the project's history file and return it.
 
     For a finish event, the wall time is measured from the matching start
-    event in the file. Never raises: on any error, prints a warning and
-    returns None.
+    event in the file. `host` is the computer that ran it (default: this
+    one). Never raises: on any error, prints a warning and returns None.
     """
     try:
         path = log_path(base_case, log)
@@ -156,7 +156,7 @@ def log_event(event, base_case=".", log=None, study=None, case=None, solver=None
             "wall_time_s": None,
             "args": args,
             "note": note or None,
-            "host": socket.gethostname(),
+            "host": host or socket.gethostname(),
             "commit": commit,
             "dirty": dirty,
         }

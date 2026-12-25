@@ -157,7 +157,7 @@ Each line of the file is one JSON record with these fields:
 | `status` | Exit status, for a finish event |
 | `wall_time_s` | Seconds since the matching start event, for a finish event. Empty if the log has no start event for it |
 | `args`, `note` | As given |
-| `host` | Name of the computer |
+| `host` | Name of the computer that ran it: the server's ssh host for runs started with `foam-remote` |
 | `commit` | Short hash of the repository's current commit |
 | `dirty` | `true` if a tracked file in the repository has uncommitted changes, or the base case folder holds untracked files. Changes to the log itself and to gitignored cases do not count |
 
@@ -188,6 +188,83 @@ and the note of any other record.
 `--case` and `--base-case` can be combined. `--last N` shows the last N
 records that match. A `*` after the commit means the repository was dirty.
 `foam-history` is the same as `python -m foamscope.history`.
+
+### Run cases on another computer
+
+`foam-remote` runs a case on a server (for example a Linux workstation on the
+same network) and copies it back. You prepare the case on your own computer as
+usual, then:
+
+```bash
+foam-remote push cases/tilt3d              # copy the case to the server
+foam-remote run cases/tilt3d -np 20        # start it there in a tmux session; pushes first if needed
+foam-remote status                         # state, progress and time left of every run started from the project
+foam-remote pull cases/tilt3d --outputs    # copy postProcessing/ and the logs back, then: foam-monitor cases/tilt3d
+foam-remote pull cases/tilt3d              # after the run: reconstructPar on the server, copy the case back
+```
+
+The run continues on the server when you disconnect or your computer sleeps.
+`foam-remote` uses the system's `ssh` and `rsync` with `BatchMode`, so ssh
+never asks for a password. It needs key login to the server. It stores no
+passwords or keys, deletes no files on the server, and stops no runs.
+
+**Server set-up (once).** The server needs OpenFOAM (the same version as your
+computer), `tmux` and `rsync`, and an SSH server that accepts your key:
+
+```bash
+# On the server (Fedora shown)
+sudo dnf install tmux rsync
+sudo systemctl enable --now sshd
+# On your computer
+ssh-keygen -t ed25519                      # once; give it a passphrase
+ssh-copy-id you@server.local
+ssh you@server.local true                  # must work without a password
+```
+
+To make the SSH server safer, allow key login only, and SSH from your local
+network only. A file such as `/etc/ssh/sshd_config.d/50-hardening.conf` with
+`PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
+`PermitRootLogin no` and `AllowUsers you` does the first. A firewall rule
+limited to your subnet does the second. Do not forward the SSH port on your
+router. For access from outside, use a VPN such as Tailscale.
+
+**Settings.** Put `foamscope-remote.toml` at the project root (the git
+repository root above the cases). It holds machine-specific settings, so add it
+to `.gitignore`:
+
+```toml
+host = "xeon"                    # ssh host, best an alias in ~/.ssh/config
+run_dir = "foamscope-runs"       # folder on the server, relative to the home folder
+np = 20                          # processes, if -np is not given
+mpirun = "mpirun --bind-to core" # parallel launcher; the solver and -np are added
+env = """
+source /etc/profile.d/modules.sh
+module load mpi/openmpi-x86_64
+source $HOME/openfoam/OpenFOAM-v2606/etc/bashrc
+"""                              # bash lines that set up OpenFOAM on the server
+```
+
+The `env` above is for OpenFOAM compiled from source on Fedora. For ESI's
+packages, it is `source /usr/lib/openfoam/openfoam2606/etc/bashrc`. The options
+`--host`, `--run-dir`, `--env`, `--mpirun` and `-np` override the file.
+
+**What each command does.**
+
+| Command | Does |
+|---|---|
+| `push CASE` | Copies the case to `run_dir/<project folder>/<case path in the project>` on the server. Refuses if that folder exists, unless `--force` is given. `--force` copies over it and keeps files there that are not in the local case |
+| `run CASE` | Checks that `-np` matches the processor folders or `numberOfSubdomains` of `system/decomposeParDict`, pushes the case if it is not on the server, writes `foamscope-run.sh` into it, and starts that script in a tmux session named after the case. The script sets up OpenFOAM (`env`), runs `decomposePar` if there are no processor folders, runs the solver named in `system/controlDict` with its output in `log.<solver>`, and writes the exit status and time to `foamscope-run.exit` |
+| `status [CASE ...]` | For each case started with `foam-remote` (default: every one in the project): running, finished, failed or stopped; the latest time, the share of `endTime` done and, while running, the time left estimated from `ClockTime` in the log |
+| `pull CASE --outputs` | Copies `postProcessing/` and the `log.*` files back, while the case runs |
+| `pull CASE` | Refuses while the case runs (unless `--force`). Runs `reconstructPar -newTimes` on the server if the case was run in parallel, then copies the case back without the processor folders |
+
+`run` writes `.foamscope-remote.json` into the local case, so `status` and
+`pull` know where it runs. `run` adds a `case-start` record to the run history,
+and the first `status` or `pull` after the run ends adds the `case-finish`
+record. Both records have the server as `host`, and the finish record has the
+time the run ended on the server. To watch the log directly:
+`ssh xeon tail -f foamscope-runs/<project>/<case path>/log.pimpleFoam`.
+`foam-remote` is the same as `python -m foamscope.remote`.
 
 ### Show a 2D case in ParaView
 
@@ -566,7 +643,8 @@ reconstructPar                                # merge processor*/ back into time
 
 Parallel runs are only faster for large meshes, with at least about 20,000
 cells per process. On Apple silicon, start with one process per performance
-core.
+core. To run on another computer, see
+[Run cases on another computer](#run-cases-on-another-computer).
 
 ### 9. Make figures
 

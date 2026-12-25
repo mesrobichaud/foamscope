@@ -11,6 +11,9 @@
 # Run history of the example runs (foam-history): local to each computer
 /run-history.jsonl
 
+# Server settings of foam-remote: machine-specific
+/foamscope-remote.toml
+
 # Meshes -- regenerate with the builders in examples/geometry/
 *.msh
 
