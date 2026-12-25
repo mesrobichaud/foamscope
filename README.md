@@ -690,7 +690,8 @@ foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-
   serial. A case is finished when `simpleFoam` reports convergence, or when
   any other solver reaches its end time.
 - `--start` gives the initial fields: `rest` (the template's, default),
-  `previous` (only when all cases have the same mesh) or a folder of another
+  `previous` (only when all cases have the same geometry; the cell counts
+  can differ) or a folder of another
   study. The fields are copied with `mapFields -mapMethod mapNearest`. A case
   with no finished match in the folder starts from rest.
 - Each finished case is checked with `python -m foamscope.steady`. A case
