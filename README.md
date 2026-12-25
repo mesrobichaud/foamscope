@@ -32,7 +32,7 @@ pip install -e ".[examples]"
 ```
 
 This installs PyFoam, matplotlib, pyvista and the package, adds the
-`foam-monitor`, `foam-pv` and `foam-history` commands, and, through the `examples` extra,
+`foam-monitor`, `foam-pv`, `foam-stat`, `foam-history` and `foam-remote` commands, and, through the `examples` extra,
 installs gmsh for the mesh builder in `examples/geometry/`. Leave out
 `[examples]` (`pip install -e .`) if you only need the tools. The package is
 installed in editable mode, so changes under `src/` apply without
@@ -119,6 +119,47 @@ the window they are below a millionth of the largest value in the case, or they
 change sign and stay below a thousandth of it. The exit status is 0 when
 steady, 1 when not, and 2 when there is nothing to check, so a script can stop
 or warn. For a steady solver, the window counts iterations.
+
+### Print one number per case
+
+`foam-stat` prints one statistic of a field for each case, on its own line as
+`<case><tab><value>`. Give it a case, a folder of cases, or a base case folder
+(searched from its `cases/` folder):
+
+```bash
+foam-stat cases/<name> U --stat max                       # largest |U| in the domain
+foam-stat . p --stat mean                                 # every case under ./cases
+foam-stat cases/rpm_sweep wallShearStress --patch rotorSide --stat max
+foam-stat cases/rpm_sweep U:r --line 0.006,0,0.003 0.006,0,0.010 --stat absmax
+foam-stat cases/rpm_sweep U:r --line 0.006,0,0.003 0.006,0,0.010 --stat crossings --zero 1e-5
+foam-stat cases/rpm_sweep --dat rotorSideTorque/moment:total_z
+```
+
+```
+rpm446	-4.5591997e-08
+rpm500	-5.0622904e-08
+```
+
+- The field is any field the case has written, with an optional component
+  after a colon: `x`, `y`, `z`, `mag`, an index, or the cylindrical `r`,
+  `theta` and `axial` about `--axis` (default `z`) through the origin. A vector
+  or tensor with no component is reduced to its magnitude.
+- The region is the whole domain (default), one boundary patch (`--patch`), or
+  a straight line between two points in mesh units (`--line`, sampled at
+  `-n` + 1 points, default 201).
+- `--stat` is `min`, `max` (default), `absmax`, `mean` or `crossings`. Means are
+  weighted by cell volume, face area or length along the line. `crossings`
+  counts the sign changes along a line. For the radial velocity along the gap
+  of a Taylor–Couette cell it is the number of vortex boundaries between the
+  ends of the line. Values with magnitude at most `--zero` are skipped, so
+  round-off around zero is not counted.
+- `--dat OBJECT/FILE:COLUMN` prints the last value of a function object output
+  in place of a field.
+- Each case is read at its latest saved time, or the one nearest `--time`.
+  A case that has no such field, patch or output prints `nan`, the reason goes
+  to standard error, and the exit status is 1.
+
+`foam-stat` is the same as `python -m foamscope.stats`.
 
 ### Keep a history of runs
 

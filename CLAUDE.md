@@ -22,6 +22,8 @@ pytest                                    # tests in tests/
 foam-monitor cases/<name>                 # live plots of postProcessing .dat files (python -m foamscope.monitor)
 foam-pv cases/<name> [--save]             # ParaView publication view (python -m foamscope.pv)
 python -m foamscope.steady cases/<name>   # exit 1 if a function object output still changed over the last 10 %
+foam-stat <folder> FIELD[:comp] [--patch P | --line P0 P1] --stat max|min|absmax|mean|crossings   # one line per case (python -m foamscope.stats)
+foam-stat <folder> --dat rotorSideTorque/moment:total_z   # last value of a function object output
 foam-history [folder] [--base-case B] [--study S] [--last N]   # table of run-history.jsonl at the git repository root (python -m foamscope.history)
 python -m foamscope.history log --event case-start --study S --case C   # add a record; for sweep scripts, never fails
 foam-remote push|run|status|pull cases/<name>   # run a case on a server over ssh (python -m foamscope.remote)
