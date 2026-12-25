@@ -102,16 +102,32 @@ def find_template(base=None):
     return templates[0]
 
 
+APPLICATION = re.compile(r"^application\s+(\S+?)\s*;", re.M)
+
+
 def solver_name(template):
-    """The `application` of the template's system/controlDict(.template)."""
+    """The `application` of the template's system/controlDict(.template), or None if a parameter sets it
+    (for example `application |-solver-|;`), in which case each built case gives its own (case_solver)."""
     control = Path(template) / "system" / "controlDict.template"
     if not control.is_file():
         control = control.with_suffix("")
     if not control.is_file():
         raise SweepError(f"{control} not found")
-    match = re.search(r"^application\s+([A-Za-z]+);", control.read_text(), re.M)
+    match = APPLICATION.search(control.read_text())
     if not match:
         raise SweepError(f"no application found in {control}")
+    name = match.group(1)
+    return name if re.fullmatch(r"[A-Za-z]+", name) else None
+
+
+def case_solver(case, solver):
+    """`solver`, or if the template leaves it to a parameter (None), the application of the built case."""
+    if solver:
+        return solver
+    control = Path(case) / "system" / "controlDict"
+    match = APPLICATION.search(control.read_text()) if control.is_file() else None
+    if not match:
+        raise SweepError(f"{case}: no application found in {control}")
     return match.group(1)
 
 
@@ -195,10 +211,10 @@ def run_study(study, start="rest", base=None, steady_check=True, build_only=Fals
     if not dry_run:
         _require([("mapFields", "run inside the OpenFOAM shell"),
                   ("pyFoamPrepareCase.py", "activate the Python environment that has PyFoam")], which)
-        if not build_only:
+        if solver and not build_only:
             _require([(solver, "run inside the OpenFOAM shell")], which)
         out.mkdir(parents=True, exist_ok=True)
-    print(f"Study {study}: template {template}, solver {solver}, start from {start}"
+    print(f"Study {study}: template {template}, solver {solver or 'set by a parameter'}, start from {start}"
           f"{', build only' if build_only else ''}")
     if dry_run:
         for row in rows:
@@ -211,7 +227,7 @@ def run_study(study, start="rest", base=None, steady_check=True, build_only=Fals
     status = 1
     try:
         status = _run_cases(study, columns, rows, out, template, defaults, parameters, solver, start,
-                            steady_check, build_only, runner)
+                            steady_check, build_only, runner, which)
         return status
     except KeyboardInterrupt:
         status = 130
@@ -221,8 +237,15 @@ def run_study(study, start="rest", base=None, steady_check=True, build_only=Fals
             history.log_event("sweep-finish", study=study, solver=solver, status=status)
 
 
-def _run_cases(study, columns, rows, out, template, defaults, parameters, solver, start, steady_check,
-               build_only, runner):
+def _source_finished(source, solver):
+    try:
+        return finished(source, case_solver(source, solver))
+    except SweepError:
+        return False
+
+
+def _run_cases(study, columns, rows, out, template, defaults, parameters, template_solver, start, steady_check,
+               build_only, runner, which):
     not_steady = []
     previous = None
     for row in rows:
@@ -235,6 +258,7 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, solver
             print(f"{case}: exists, skipping")
             continue
         if case.is_dir():
+            solver = case_solver(case, template_solver)
             if not finished(case, solver):
                 raise SweepError(f"{case} exists but did not finish. Move it to the Trash and run again.")
             kept = case / INPUTS_NAME
@@ -258,13 +282,14 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, solver
             raise SweepError(f"{case}: case or mesh not created")
         (case / "log.prepareCase").write_text(built.stdout or "")
         (case / INPUTS_NAME).write_text(inputs + "\n")
+        solver = case_solver(case, template_solver)
 
         source = None
         if start == "previous":
             source = previous
         elif start != "rest":
             source = Path(start) / name
-            if not finished(source, solver):
+            if not _source_finished(source, template_solver):
                 print(f"{case}: no finished {source}, starting from rest")
                 source = None
         if source:
@@ -282,6 +307,8 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, solver
             print(f"{case}: built, not run")
             continue
 
+        if not template_solver:
+            _require([(solver, "run inside the OpenFOAM shell")], which)
         print(f"{case}: running {solver}")
         history.log_event("case-start", study=study, case=name, solver=solver)
         try:

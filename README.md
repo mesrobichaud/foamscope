@@ -689,6 +689,9 @@ foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-
 - The solver is the `application` in the template's controlDict. It runs in
   serial. A case is finished when `simpleFoam` reports convergence, or when
   any other solver reaches its end time.
+- If a parameter sets the solver (for example `application |-solver-|;` in
+  `controlDict.template`), each case runs the `application` of its own
+  `system/controlDict`, so one study can mix steady and transient cases.
 - `--start` gives the initial fields: `rest` (the template's, default),
   `previous` (only when all cases have the same geometry; the cell counts
   can differ) or a folder of another

@@ -33,7 +33,14 @@ class FakeRunner:
                 mesh = Path(command[1]) / "constant" / "polyMesh"
                 mesh.mkdir(parents=True)
                 (mesh / "boundary").write_text("boundary\n")
+                # The rendered controlDict, for a template that sets the solver from a parameter
+                solver = "simpleFoam" if "'solver':'simpleFoam'" in command[-1] else "pimpleFoam"
+                (Path(command[1]) / "system").mkdir()
+                (Path(command[1]) / "system" / "controlDict").write_text(f"application     {solver};\n")
             return subprocess.CompletedProcess(command, code, "prepared\n", None)
+        if program == "simpleFoam":
+            stdout.write("SIMPLE solution converged in 10 iterations\n")
+            return subprocess.CompletedProcess(command, code, None, None)
         if program == "pimpleFoam":
             case = Path(command[command.index("-case") + 1])
             stdout.write("Time = 0.5\n\nTime = 1\n\n" + ("End\n" if self.end else ""))
@@ -199,6 +206,26 @@ def test_build_only(base_case, capsys):
     assert "cases/rpm/r100: exists, skipping" in capsys.readouterr().out
     with pytest.raises(SweepError, match="cannot be used with --start previous"):
         sweep.run_study("rpm", build_only=True, start="previous", which=which)
+
+
+def test_solver_set_by_a_parameter(base_case, capsys):
+    template = base_case / "base" / "annulus-2D"
+    (template / "system" / "controlDict.template").write_text("application     |-solver-|;\n")
+    (template / "default.parameters").write_text(DEFAULTS + "solver simpleFoam;\n")
+    (base_case / "studies" / "mixed.cases").write_text("name solver\nsteady simpleFoam\nspinup pimpleFoam\n")
+    runner = FakeRunner()
+    assert sweep.run_study("mixed", runner=runner, steady_check=False, which=which) == 0
+    assert "solver set by a parameter" in capsys.readouterr().out
+    assert runner.programs() == ["pyFoamPrepareCase.py", "simpleFoam", "pyFoamPrepareCase.py", "pimpleFoam"]
+    assert ("case-finish", "spinup", 0) in events(base_case)
+    # Finished cases are recognised with their own solver.
+    runner = FakeRunner()
+    assert sweep.run_study("mixed", runner=runner, steady_check=False, which=which) == 0
+    assert runner.calls == []
+    # The solver of each case is checked before it runs.
+    (base_case / "studies" / "more.cases").write_text("name solver\ns2 pimpleFoam\n")
+    with pytest.raises(SweepError, match="pimpleFoam not found"):
+        sweep.run_study("more", runner=FakeRunner(), which=lambda p: None if p == "pimpleFoam" else which(p))
 
 
 def test_template_choice(base_case):
