@@ -119,6 +119,15 @@ def case_identity(case):
     return case.parent, None, case.name
 
 
+def short_name(case):
+    """<base case name>/cases/[<study>/]<name>, or the path as given if it is not in a cases/ folder."""
+    resolved = Path(case).resolve()
+    if "cases" not in resolved.parts[:-1]:
+        return str(case)
+    base, study, name = case_identity(case)
+    return "/".join([base.name, "cases", *([study] if study else []), name])
+
+
 def _dict_entry(path, key):
     match = re.search(rf"^\s*{key}\s+([^;\s]+)\s*;", Path(path).read_text(), re.M)
     return match.group(1) if match else None
@@ -341,14 +350,15 @@ def status(cases, runner=subprocess.run):
     """One row per started case: (case, host, state, simulated time, progress, time left)."""
     rows = []
     for case in cases:
+        label = short_name(case)
         state = read_state(case)
         if not state:
-            rows.append((str(case), "", "not started with foam-remote", "", "", ""))
+            rows.append((label, "", "not started with foam-remote", "", "", ""))
             continue
         try:
             info = remote_status(case, state, runner)
         except RemoteError as e:
-            rows.append((str(case), state["host"], f"unreachable: {str(e).splitlines()[-1]}", "", "", ""))
+            rows.append((label, state["host"], f"unreachable: {str(e).splitlines()[-1]}", "", "", ""))
             continue
         _record_finish(case, state, info)
         if info["running"]:
@@ -359,7 +369,7 @@ def status(cases, runner=subprocess.run):
             text = "finished" if info["exit_status"] == 0 else f"failed, exit {info['exit_status']}"
         p = progress(log_progress(info["log"]), end_time(case))
         t, fraction, left = p if p else ("", None, None)
-        rows.append((str(case), state["host"], text, f"{t:g}" if t != "" else "",
+        rows.append((label, state["host"], text, f"{t:g}" if t != "" else "",
                      f"{100 * fraction:.0f} %" if fraction is not None else "",
                      _duration(left) if info["running"] else ""))
     return rows
