@@ -4,7 +4,7 @@ sweep.py -- build and run every case of a study, one after the other.
 Run from a base case folder, in the OpenFOAM shell with the Python
 environment active:
 
-    foam-sweep STUDY [--start rest|previous|FOLDER] [--base TEMPLATE] [--no-steady-check]
+    foam-sweep STUDY [--start rest|previous|FOLDER|CASE] [--base TEMPLATE] [--no-steady-check]
                      [--build-only] [--dry-run]
 
 Input:
@@ -214,7 +214,10 @@ def run_study(study, start="rest", base=None, steady_check=True, build_only=Fals
         if solver and not build_only:
             _require([(solver, "run inside the OpenFOAM shell")], which)
         out.mkdir(parents=True, exist_ok=True)
-    print(f"Study {study}: template {template}, solver {solver or 'set by a parameter'}, start from {start}"
+    source = start
+    if start not in ("rest", "previous"):
+        source = f"the case {start}" if is_case(start) else f"the case of the same name in {start}"
+    print(f"Study {study}: template {template}, solver {solver or 'set by a parameter'}, start from {source}"
           f"{', build only' if build_only else ''}")
     if dry_run:
         for row in rows:
@@ -235,6 +238,11 @@ def run_study(study, start="rest", base=None, steady_check=True, build_only=Fals
     finally:
         if log:
             history.log_event("sweep-finish", study=study, solver=solver, status=status)
+
+
+def is_case(folder):
+    """True if `folder` is an OpenFOAM case (it has system/controlDict), not a folder of cases."""
+    return (Path(folder) / "system" / "controlDict").is_file()
 
 
 def _source_finished(source, solver):
@@ -288,7 +296,7 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, templa
         if start == "previous":
             source = previous
         elif start != "rest":
-            source = Path(start) / name
+            source = Path(start) if is_case(start) else Path(start) / name
             if not _source_finished(source, template_solver):
                 print(f"{case}: no finished {source}, starting from rest")
                 source = None
@@ -351,8 +359,9 @@ def main(argv=None):
     ap.add_argument("--start", default="rest", metavar="rest|previous|FOLDER",
                     help="where each case starts from: the template's initial fields (rest, default); "
                          "the solution of the case above it in the table (previous, same geometry only); "
-                         "or the case with the same name in another study, e.g. cases/rpm_sweep "
-                         "(from rest if there is none)")
+                         "the case with the same name in another study, e.g. cases/rpm_sweep; "
+                         "or one case for every row, e.g. cases/spinup/medium "
+                         "(from rest if the source has not finished)")
     ap.add_argument("--base", metavar="TEMPLATE", help="the case template; not needed when base/ holds only one")
     ap.add_argument("--no-steady-check", action="store_true",
                     help="skip the steady-state check, for a flow that is meant to keep changing")

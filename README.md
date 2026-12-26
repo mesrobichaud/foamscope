@@ -687,6 +687,7 @@ foam-sweep rpm_sweep --dry-run              # print the cases and their paramete
 foam-sweep rpm_sweep                        # build and run cases/rpm_sweep/r100, r200, r300
 foam-sweep rpm_sweep --start previous       # start each case from the solution of the case above it
 foam-sweep rpm_fine --start cases/rpm_sweep # start each case from the case with the same name there
+foam-sweep rpm_fine --start cases/rpm_sweep/r200   # start every case from that one case
 foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-remote
 ```
 
@@ -698,9 +699,12 @@ foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-
   `system/controlDict`, so one study can mix steady and transient cases.
 - `--start` gives the initial fields: `rest` (the template's, default),
   `previous` (only when all cases have the same geometry; the cell counts
-  can differ) or a folder of another
-  study. The fields are copied with `mapFields -mapMethod mapNearest`. A case
-  with no finished match in the folder starts from rest.
+  can differ), a folder of another study (each case starts from the case
+  with the same name there) or one case (a folder with `system/controlDict`;
+  every case starts from it). The fields are copied with
+  `mapFields -consistent -mapMethod mapNearest`, so the source needs the same
+  patch names; its mesh can differ. A case whose source has not finished
+  starts from rest.
 - Each finished case is checked with `python -m foamscope.steady`. A case
   whose function object outputs were still changing gets a warning and a
   `NOT_STEADY` file with the report. The study goes on, and the exit status

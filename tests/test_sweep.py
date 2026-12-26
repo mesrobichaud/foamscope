@@ -196,6 +196,17 @@ def test_start_folder_maps_from_the_same_name_or_rest(base_case, capsys):
     assert "cases/fast/r300: no finished cases/rpm/r300, starting from rest" in capsys.readouterr().out
 
 
+def test_start_case_maps_every_row_from_it(base_case, capsys):
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    (base_case / "studies" / "fast.cases").write_text("name speed_rpm\na 150\nb 300\n")
+    runner = FakeRunner()
+    sweep.run_study("fast", start="cases/rpm/r200", runner=runner, which=which)
+    maps = [c for c in runner.calls if c[0] == "mapFields"]
+    source = str((base_case / "cases" / "rpm" / "r200").resolve())
+    assert [c[1] for c in maps] == [source, source]
+    assert "start from the case cases/rpm/r200" in capsys.readouterr().out
+
+
 def test_build_only(base_case, capsys):
     runner = FakeRunner()
     assert sweep.run_study("rpm", build_only=True, runner=runner,
