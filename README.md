@@ -243,6 +243,7 @@ usual, then:
 ```bash
 foam-remote push cases/tilt3d              # copy the case to the server
 foam-remote run cases/tilt3d -np 20        # start it there in a tmux session; pushes first if needed
+foam-remote run cases/tilt2 -np 20 --after cases/tilt3d   # queue: start when the run of cases/tilt3d has ended
 foam-remote status                         # state, progress and time left of every run started from the project
 foam-remote pull cases/tilt3d --outputs    # copy postProcessing/ and the logs back, then: foam-monitor cases/tilt3d
 foam-remote pull cases/tilt3d              # after the run: reconstructPar on the server, copy the case back
@@ -299,7 +300,8 @@ packages, it is `source /usr/lib/openfoam/openfoam2606/etc/bashrc`. The options
 |---|---|
 | `push CASE` | Copies the case to `run_dir/<project folder>/<case path in the project>` on the server. Refuses if that folder exists, unless `--force` is given. `--force` copies over it and keeps files there that are not in the local case |
 | `run CASE` | Checks that `-np` matches the processor folders or `numberOfSubdomains` of `system/decomposeParDict`, pushes the case if it is not on the server, writes `foamscope-run.sh` into it, and starts that script in a tmux session named after the case. The script sets up OpenFOAM (`env`), runs `decomposePar` if there are no processor folders, runs the solver named in `system/controlDict` with its output in `log.<solver>`, and writes the exit status and time to `foamscope-run.exit` |
-| `status [CASE ...]` | For each case started with `foam-remote` (default: every one in the project): running, finished, failed or stopped; the latest time, the share of `endTime` done and, while running, the time left estimated from `ClockTime` in the log |
+| `run CASE --after OTHER` | The same, but the script first waits until the tmux session of `OTHER` has ended (finished, failed or stopped), checking every 30 s. `OTHER` must have been started with `foam-remote` on the same server. A chain works: `OTHER` may itself be waiting |
+| `status [CASE ...]` | For each case started with `foam-remote` (default: every one in the project): waiting, running, finished, failed or stopped; the latest time, the share of `endTime` done and, while running, the time left estimated from `ClockTime` in the log |
 | `pull CASE --outputs` | Copies `postProcessing/` and the `log.*` files back, while the case runs |
 | `pull CASE` | Refuses while the case runs (unless `--force`). Runs `reconstructPar -newTimes` on the server if the case was run in parallel, then copies the case back without the processor folders |
 
@@ -307,7 +309,9 @@ packages, it is `source /usr/lib/openfoam/openfoam2606/etc/bashrc`. The options
 `pull` know where it runs. `run` adds a `case-start` record to the run history,
 and the first `status` or `pull` after the run ends adds the `case-finish`
 record. Both records have the server as `host`, and the finish record has the
-time the run ended on the server. To watch the log directly:
+time the run ended on the server. A run queued with `--after` gets its
+`case-start` record at that point too, with the time the solver started after
+the wait, so its wall time leaves out the wait. To watch the log directly:
 `ssh xeon tail -f foamscope-runs/<project>/<case path>/log.pimpleFoam`.
 `foam-remote` is the same as `python -m foamscope.remote`.
 

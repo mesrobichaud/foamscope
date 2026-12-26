@@ -94,6 +94,7 @@ def test_run_script():
     serial = remote.run_script("simpleFoam", 1)
     assert "mpirun" not in serial and "decomposePar" not in serial
     assert "simpleFoam > log.simpleFoam 2>&1" in serial
+    assert "has-session" not in serial
 
 
 def test_log_progress():
@@ -158,6 +159,38 @@ def test_status_running_shows_time_left(tmp_path):
     remote.run(case, config(), runner=FakeRunner({"test -e": (1, "")}))
     fake = FakeRunner({"has-session": (0, f"running\nnone\n{remote.LOG_MARK}\n{LOG}")})
     assert remote.status([case], runner=fake)[0][2:] == ("running", "1", "50 %", "0:00:20")
+
+
+def test_run_after_waits_then_logs_real_start(tmp_path):
+    first = make_case(tmp_path)
+    second = first.parent / "c2"
+    (second / "system").mkdir(parents=True)
+    (second / "system" / "controlDict").write_text(CONTROL_DICT)
+    with pytest.raises(RemoteError, match="not started"):
+        remote.run(second, config(), after=first, runner=FakeRunner())
+    first_state = remote.run(first, config(), runner=FakeRunner({"test -e": (1, "")}))
+    with pytest.raises(RemoteError, match="not on other"):
+        remote.run(second, config(host="other"), after=first, runner=FakeRunner())
+
+    fake = FakeRunner({"test -e": (1, "")})
+    state = remote.run(second, config(), after=first, runner=fake)
+    script = next(i for c, i in fake.calls if c[0] == "ssh" and c[-1].startswith("cat > "))
+    assert f"while tmux has-session -t ={first_state['session']} " in script
+    assert script.index("has-session") < script.index("pimpleFoam >")
+    assert state["after"] == "annulus/cases/sweep/c1" and state["start_logged"] is False
+    path = tmp_path / "run-history.jsonl"
+    assert [r["case"] for r in history.read_history(path)] == ["c1"]      # no start record while queued
+
+    waiting = FakeRunner({"has-session": (0, f"waiting\nnone\n{remote.LOG_MARK}\n")})
+    assert remote.status([second], runner=waiting)[0][2] == "waiting for annulus/cases/sweep/c1"
+    with pytest.raises(RemoteError, match="already running"):
+        remote.run(second, config(), runner=waiting)
+
+    reply = f"stopped\n0 2026-12-24T12:00:00-05:00 2026-12-24T11:00:00-05:00\n{remote.LOG_MARK}\n{LOG}"
+    remote.status([second], runner=FakeRunner({"has-session": (0, reply)}))
+    records = [r for r in history.read_history(path) if r["case"] == "c2"]
+    assert [r["event"] for r in records] == ["case-start", "case-finish"]
+    assert records[0]["time"] == "2026-12-24T11:00:00-05:00" and records[1]["wall_time_s"] == 3600
 
 
 def test_pull(tmp_path):

@@ -7,7 +7,8 @@ tmux session, and copied back:
 
     foam-remote push cases/tilt3d              # copy the case to the server
     foam-remote run cases/tilt3d -np 20        # start it in a tmux session; pushes first if it is not there
-    foam-remote status                         # every run started from this project
+    foam-remote run cases/tilt2 -np 20 --after cases/tilt3d    # start when the run of cases/tilt3d has ended
+    foam-remote status                        # every run started from this project
     foam-remote pull cases/tilt3d --outputs    # copy postProcessing/ and the logs back, for foam-monitor
     foam-remote pull cases/tilt3d              # reconstruct on the server, then copy the case back
 
@@ -33,7 +34,9 @@ from foamscope import history
 CONFIG_NAME = "foamscope-remote.toml"   # at the project root; machine-specific, keep it out of git
 STATE_NAME = ".foamscope-remote.json"   # in the local case: where and how it was started
 SCRIPT_NAME = "foamscope-run.sh"        # in the server's copy of the case: the run script
-EXIT_NAME = "foamscope-run.exit"        # in the server's copy of the case: "<exit status> <time>" when the run ends
+EXIT_NAME = "foamscope-run.exit"        # in the server's copy of the case: "<exit status> <end> <start>" at the end
+WAIT_NAME = "foamscope-run.wait"        # in the server's copy of the case while it waits for another run (--after)
+WAIT_SECONDS = 30                       # how often a waiting run checks whether the other run has ended
 LOG_MARK = "@@foamscope-log@@"          # separates the status lines from the log in the status reply
 TAIL_LINES = 2000                       # log lines read for the progress estimate
 
@@ -183,14 +186,25 @@ def subdomains(case):
     return int(value) if value and value.isdigit() else None
 
 
-def run_script(solver, np, env="", mpirun=DEFAULTS["mpirun"]):
-    """The bash script that runs the case on the server and writes '<exit status> <time>' to EXIT_NAME."""
+def run_script(solver, np, env="", mpirun=DEFAULTS["mpirun"], after_session=None):
+    """The bash script that runs the case on the server and writes '<exit status> <end> <start>' to EXIT_NAME.
+
+    With after_session, it first waits, with WAIT_NAME in the case folder, until that tmux session has ended.
+    """
     lines = [
         "#!/bin/bash",
         f"# Written by foamscope.remote. Runs the case in this folder; writes the exit status to {EXIT_NAME}.",
         'cd "$(dirname "$0")" || exit 1',
-        f"rm -f {EXIT_NAME}",
-        f'finish() {{ echo "$1 $(date -Iseconds)" > {EXIT_NAME}; exit "$1"; }}',
+        f"rm -f {EXIT_NAME} {WAIT_NAME}",
+    ]
+    if after_session:
+        target = shlex.quote("=" + after_session)
+        lines += [f"echo {shlex.quote(after_session)} > {WAIT_NAME}",
+                  f"while tmux has-session -t {target} 2>/dev/null; do sleep {WAIT_SECONDS}; done",
+                  f"rm -f {WAIT_NAME}"]
+    lines += [
+        "START=$(date -Iseconds)",
+        f'finish() {{ echo "$1 $(date -Iseconds) $START" > {EXIT_NAME}; exit "$1"; }}',
     ]
     if env:
         lines.append(env.strip())
@@ -309,39 +323,68 @@ def push(case, cfg, force=False, runner=subprocess.run):
 
 
 def remote_status(case, state, runner=subprocess.run):
-    """dict(running, exit status or None, finish time or None, log text) of a started case, from one ssh call."""
+    """dict(running, waiting, exit status, finish time, start time, log text) of a started case, from one ssh call.
+
+    running is True while its tmux session exists, also while it waits for another run (then waiting is True too).
+    The exit status and the times are None until the run has ended.
+    """
     path, solver = shlex.quote(state["remote"]), state["solver"]
     command = (f"cd {path} && {{ tmux has-session -t {shlex.quote('=' + state['session'])} 2>/dev/null "
-               f"&& echo running || echo stopped; cat {EXIT_NAME} 2>/dev/null || echo none; echo {LOG_MARK}; "
+               f"&& {{ test -e {WAIT_NAME} && echo waiting || echo running; }} || echo stopped; "
+               f"cat {EXIT_NAME} 2>/dev/null || echo none; echo {LOG_MARK}; "
                f"tail -n {TAIL_LINES} log.{solver} 2>/dev/null; true; }}")
     out = ssh(state["host"], command, runner).stdout
     head, _, log = out.partition(LOG_MARK + "\n")
     lines = head.splitlines() + ["", ""]
-    exit_status, finished = None, None
+    exit_status, finished, started = None, None, None
     if lines[1] and lines[1] != "none":
-        fields = lines[1].split()
+        fields = lines[1].split() + [None, None]
         exit_status = int(fields[0]) if fields[0].lstrip("-").isdigit() else None
-        finished = fields[1] if len(fields) > 1 else None
-    return dict(running=lines[0] == "running", exit_status=exit_status, finished=finished, log=log)
+        finished, started = fields[1], fields[2]
+    return dict(running=lines[0] in ("running", "waiting"), waiting=lines[0] == "waiting",
+                exit_status=exit_status, finished=finished, started=started, log=log)
 
 
 def _record_finish(case, state, info):
-    """Write the case-finish record once, when the run has ended with an exit status."""
+    """Write the case-finish record once, when the run has ended with an exit status.
+
+    A run started with --after gets its case-start record here, at the time the solver started after the wait,
+    so that the wall time of the finish record leaves out the wait.
+    """
     if state.get("finish_logged") or info["running"] or info["exit_status"] is None:
         return
     base, study, name = case_identity(case)
+    if state.get("start_logged") is False:
+        history.log_event("case-start", base, study=study, case=name, solver=state["solver"],
+                          time=info["started"] or state["started"], host=state["host"],
+                          note=f"foam-remote, {state['np']} process{'es' if state['np'] > 1 else ''}, "
+                               f"after {state.get('after')}")
+        state["start_logged"] = True
     history.log_event("case-finish", base, study=study, case=name, solver=state["solver"],
                       status=info["exit_status"], time=info["finished"], host=state["host"], note="foam-remote")
     state["finish_logged"] = True
     write_state(case, state)
 
 
-def run(case, cfg, runner=subprocess.run):
-    """Start the case on the server in a tmux session; pushes it first if it is not there. Returns the state."""
+def run(case, cfg, after=None, runner=subprocess.run):
+    """Start the case on the server in a tmux session; pushes it first if it is not there. Returns the state.
+
+    after: a local case started with foam-remote on the same server. The run waits until that case's tmux
+    session has ended (finished, failed or stopped), then starts.
+    """
     case = Path(case)
     state = read_state(case)
     if state and remote_status(case, state, runner)["running"]:
         raise RemoteError(f"{case} is already running on {state['host']} (tmux session {state['session']})")
+    after_state = None
+    if after is not None:
+        after_state = read_state(after)
+        if not after_state:
+            raise RemoteError(f"--after {after}: not started with foam-remote (no {STATE_NAME})")
+        if after_state["host"] != cfg["host"]:
+            raise RemoteError(f"--after {after} runs on {after_state['host']}, not on {cfg['host']}")
+        if Path(after).resolve() == case.resolve():
+            raise RemoteError("--after names the case itself")
     solver, np = solver_name(case), cfg["np"]
     if np > 1:
         n = subdomains(case)
@@ -353,10 +396,11 @@ def run(case, cfg, runner=subprocess.run):
     host, path = cfg["host"], remote_path(case, cfg)
     if not _exists(host, path, runner):
         push(case, cfg, runner=runner)
-    step(f"starting {solver} on {host}...")
+    step(f"{'queuing' if after_state else 'starting'} {solver} on {host}...")
     script = path / SCRIPT_NAME
     ssh(host, f"cat > {shlex.quote(str(script))}", runner,
-        input=run_script(solver, np, cfg["env"], cfg["mpirun"]))
+        input=run_script(solver, np, cfg["env"], cfg["mpirun"],
+                         after_session=after_state["session"] if after_state else None))
     session = session_name(path)
     started = ssh(host, f'tmux new-session -d -s {shlex.quote(session)} -c "$HOME" '
                         f"bash {shlex.quote(str(script))}", runner, check=False)
@@ -364,11 +408,14 @@ def run(case, cfg, runner=subprocess.run):
         raise RemoteError(f"could not start tmux on {host} (is it installed? sudo dnf install tmux):\n"
                           f"{(started.stderr or '').strip()}")
     state = dict(host=host, remote=str(path), session=session, solver=solver, np=np,
-                 started=history.now(), finish_logged=False)
+                 started=history.now(), finish_logged=False, start_logged=after_state is None)
+    if after_state:
+        state["after"] = short_name(after)
     write_state(case, state)
-    base, study, name = case_identity(case)
-    history.log_event("case-start", base, study=study, case=name, solver=solver, time=state["started"],
-                      host=host, note=f"foam-remote, {np} process{'es' if np > 1 else ''}")
+    if after_state is None:     # a queued run gets its start record when it ends, with the real start time
+        base, study, name = case_identity(case)
+        history.log_event("case-start", base, study=study, case=name, solver=solver, time=state["started"],
+                          host=host, note=f"foam-remote, {np} process{'es' if np > 1 else ''}")
     return state
 
 
@@ -387,6 +434,9 @@ def status(cases, runner=subprocess.run):
             rows.append((label, state["host"], f"unreachable: {str(e).splitlines()[-1]}", "", "", ""))
             continue
         _record_finish(case, state, info)
+        if info["waiting"]:
+            rows.append((label, state["host"], f"waiting for {state.get('after', 'another run')}", "", "", ""))
+            continue
         if info["running"]:
             text = "running"
         elif info["exit_status"] is None:
@@ -429,7 +479,8 @@ def pull(case, cfg, outputs=False, force=False, runner=subprocess.run):
             raise RemoteError(f"reconstructPar failed on {host}; see {path}/log.reconstructPar")
     step(f"copying {short_name(case)} from {host}...")
     rsync(source, f"{case}/", runner,
-          options=["--exclude", "processor*", "--exclude", SCRIPT_NAME, "--exclude", EXIT_NAME])
+          options=["--exclude", "processor*", "--exclude", SCRIPT_NAME, "--exclude", EXIT_NAME,
+                   "--exclude", WAIT_NAME])
     _record_finish(case, state, info)
 
 
@@ -457,6 +508,8 @@ def main(argv=None):
     p = sub.add_parser("run", parents=[common], help="start a case on the server in a tmux session")
     p.add_argument("case")
     p.add_argument("-np", type=int, help="processes (default: np in the settings, or 1)")
+    p.add_argument("--after", metavar="CASE",
+                   help="start when the run of this case (started with foam-remote, same server) has ended")
     p = sub.add_parser("status", parents=[common], help="state and progress of runs started with foam-remote")
     p.add_argument("cases", nargs="*", help="cases (default: every started case in the project)")
     p = sub.add_parser("pull", parents=[common], help="copy results back from the server")
@@ -481,10 +534,12 @@ def main(argv=None):
             clear_step()
             print(f"copied {args.case} to {cfg['host']}:{path}")
         elif args.command == "run":
-            state = run(args.case, cfg)
+            state = run(args.case, cfg, after=args.after)
             clear_step()
-            print(f"started {state['solver']} on {state['host']} ({state['np']} process"
-                  f"{'es' if state['np'] > 1 else ''}), tmux session {state['session']}")
+            print(f"{'queued' if args.after else 'started'} {state['solver']} on {state['host']} ({state['np']} "
+                  f"process{'es' if state['np'] > 1 else ''}), tmux session {state['session']}")
+            if args.after:
+                print(f"it starts when the run of {state['after']} has ended (finished, failed or stopped)")
             print(f"watch: ssh {state['host']} tail -f {state['remote']}/log.{state['solver']}")
         elif args.command == "pull":
             pull(args.case, cfg, outputs=args.outputs, force=args.force)
