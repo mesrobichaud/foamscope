@@ -573,6 +573,21 @@ You can give `--parameter-file` more than once. Later files override earlier
 ones. `--automatic-casename` builds the case name from the template name, the
 parameter files and the values set.
 
+Values that several base cases share, such as the measured dimensions of a
+device, can live in one file that each `default.parameters` includes:
+
+```
+// base/annulus-2D/default.parameters
+#include "../../../design.parameters"   // relative to this file's folder
+
+speed_rpm 200;                          // an entry below the include overrides it
+```
+
+PyFoam reads the include from the case's copy of `default.parameters`, so the
+path must also be right from `cases/<name>/`. That folder is as deep as
+`base/<template>/`. A missing file stops the build with an error. Only
+relative paths work; PyFoam does not expand environment variables in them.
+
 ### 3. Edit the case template
 
 - Every file in the template is a normal OpenFOAM file, and you can edit it
@@ -655,7 +670,10 @@ pyFoamPrepareCase.py cases/<name> --values-string="{'speed_rpm':200}"
 ```
 
 This does **not** pick up changes made to `base/` after the case was
-created. To use the current template, delete the case and generate it again:
+created. It also fails for a `foam-sweep` case (`cases/<study>/<name>`) whose
+`default.parameters` has an `#include`: that case is one folder deeper, so the
+relative path no longer points at the file. To use the current template,
+delete the case and generate it again (for a study, run `foam-sweep` again):
 
 ```bash
 rm -r cases/<name>
@@ -668,8 +686,8 @@ To rebuild only the mesh, run `./meshCreate.sh` inside the case.
 
 A study is a table of cases in `studies/<study>.cases`. The first row is the
 header: `name`, then the parameters to vary. Each parameter must be in
-`default.parameters`. Settings shared by every case of the study go in
-`studies/<study>.parameters` (optional, same syntax as above).
+`default.parameters` or a file it includes. Settings shared by every case of
+the study go in `studies/<study>.parameters` (optional, same syntax as above).
 
 ```
 // studies/rpm_sweep.cases
@@ -712,9 +730,16 @@ foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-
   meant to keep changing.
 - A finished case is skipped, so running the command again continues the
   study. It stops at the first case that fails, does not finish, or exists
-  with other settings: the settings of each case are kept in its
-  `sweep.inputs`, and any change to the row, the study parameters or
-  `default.parameters` counts. Move such a case to the Trash to rebuild it.
+  with other settings. Each case keeps its settings in `sweep.inputs`: the
+  row, then the value of every parameter after `default.parameters`, the
+  files it includes and the study parameters. A changed value in any of
+  these counts; moving a value from one file to another without changing it
+  does not. Move such a case to the Trash to rebuild it.
+- `foam-sweep` gives PyFoam the template's `default.parameters`
+  (`--no-default-parameter-file --parameter-file=base/<template>/default.parameters`),
+  so an `#include` path in it is read from the template's folder, not from
+  the case one folder deeper. PyFoam then warns "Values for which no default
+  was specified" in `log.prepareCase`; the warning is harmless.
 - `--build-only` runs no solver and skips case folders that exist. It can't
   be combined with `--start previous`.
 - `--base` chooses the template when `base/` holds more than one.

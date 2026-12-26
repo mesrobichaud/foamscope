@@ -126,13 +126,15 @@ def test_run_builds_runs_and_logs(base_case):
     assert sweep.run_study("rpm", args="rpm", runner=runner, which=which) == 0
     assert runner.programs() == ["pyFoamPrepareCase.py", "pimpleFoam"] * 2
     assert runner.calls[0] == ["pyFoamPrepareCase.py", "cases/rpm/r100", "--clone-case=base/annulus-2D",
+                               "--no-default-parameter-file",
+                               "--parameter-file=base/annulus-2D/default.parameters",
                                "--parameter-file=studies/rpm.parameters",
                                "--values-string={'speed_rpm':100, 'viscosity_model':'newtonian'}"]
     case = base_case / "cases" / "rpm" / "r100"
     assert (case / "log.prepareCase").read_text() == "prepared\n"
     assert (case / "sweep.inputs").read_text() == (
-        "{'speed_rpm':100, 'viscosity_model':'newtonian'}\nend_time_s 2;\n"
-        "speed_rpm     200;\nviscosity_model newtonian;\nend_time_s    1;\n")
+        "{'speed_rpm':100, 'viscosity_model':'newtonian'}\n"
+        "end_time_s 2;\nspeed_rpm 200;\nviscosity_model newtonian;\n")
     assert not (case / "NOT_STEADY").exists()
     assert events(base_case) == [("sweep-start", None, None),
                                  ("case-start", "r100", None), ("case-finish", "r100", 0),
@@ -151,6 +153,52 @@ def test_changed_settings_stop_the_study(base_case):
     with pytest.raises(SweepError, match="built with other settings"):
         sweep.run_study("rpm", runner=FakeRunner(), which=which)
     assert events(base_case)[-1] == ("sweep-finish", None, 1)
+
+
+def test_entries_parses_parameter_files():
+    text = ('/* block\ncomment */ a 1; // x\nb  "two words" ;\n#include "../shared.parameters"\n'
+            "c (1 2\n 3);\nd { e 1; f (2 3); }\ng;\n")
+    assert sweep.entries(text) == [("a", "1"), ("b", '"two words"'), ("#include", "../shared.parameters"),
+                                   ("c", "(1 2 3)"), ("d", "{ e 1; f (2 3); }"), ("g", "")]
+    with pytest.raises(SweepError, match="not supported"):
+        sweep.entries("#includeEtc \"x\"\n")
+    with pytest.raises(SweepError, match="not closed"):
+        sweep.entries("a 1")
+
+
+def test_include_is_read_and_its_changes_count(base_case):
+    shared = base_case.parent / "design.parameters"
+    shared.write_text("Ri_mm 5.725;\nspeed_rpm 100;\n")
+    defaults = base_case / "base" / "annulus-2D" / "default.parameters"
+    defaults.write_text('#include "../../../design.parameters"\n' + DEFAULTS)     # speed_rpm 200 overrides
+    (base_case / "studies" / "rpm.cases").write_text("name Ri_mm\nr1 5.8\n")      # a name from the include
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    case = base_case / "cases" / "rpm" / "r1"
+    assert (case / "sweep.inputs").read_text() == (
+        "{'Ri_mm':5.8}\nRi_mm 5.725;\nend_time_s 2;\nspeed_rpm 200;\nviscosity_model newtonian;\n")
+    # Moving a value between files without changing it: the case still counts as built with these settings.
+    shared.write_text("Ri_mm 5.725;\nspeed_rpm 200;\n")
+    defaults.write_text('#include "../../../design.parameters"\nviscosity_model newtonian;\nend_time_s 1;\n')
+    assert sweep.run_study("rpm", runner=FakeRunner(), which=which) == 0
+    # Changing a value in the included file stops the study.
+    shared.write_text("Ri_mm 5.0;\n")
+    with pytest.raises(SweepError, match="built with other settings"):
+        sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    shared.unlink()
+    with pytest.raises(SweepError, match="does not exist"):
+        sweep.run_study("rpm", dry_run=True, which=which)
+
+
+def test_old_inputs_files_still_match(base_case):
+    """sweep.inputs written before the parameters were resolved: study parameters, then the defaults text."""
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    for name, values in (("r100", "{'speed_rpm':100, 'viscosity_model':'newtonian'}"),
+                         ("r200", "{'speed_rpm':2e2, 'viscosity_model':'quemada'}")):
+        (base_case / "cases" / "rpm" / name / "sweep.inputs").write_text(
+            f"{values}\nend_time_s 2;\nspeed_rpm     200;\nviscosity_model newtonian;\nend_time_s    1;\n")
+    runner = FakeRunner()
+    assert sweep.run_study("rpm", runner=runner, which=which) == 0
+    assert runner.calls == []
 
 
 def test_unfinished_case_stops_the_study(base_case):

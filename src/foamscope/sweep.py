@@ -24,7 +24,9 @@ at the end; the study goes on.
 
 A finished case is skipped, so running the command again continues the study.
 It stops at the first case that fails, does not finish, or already exists with
-other settings. The settings of each case are kept in its sweep.inputs file.
+other settings. The settings of each case are kept in its sweep.inputs file:
+the value of every parameter, after the template's default.parameters, the
+files it includes (#include "file") and the study parameters.
 
 The start and finish of the study and of each solver run are added to the
 project's run-history.jsonl (foamscope.history).
@@ -55,6 +57,80 @@ def strip_comments(text):
     return [line for line in lines if line]
 
 
+INCLUDE = re.compile(r'#include\s+"([^"]+)"')
+CLOSE = {"(": ")", "{": "}", "[": "]"}
+
+
+def entries(text, source="parameters"):
+    """(name, value) of each top-level entry of a parameter file, in order. `#include "file"` gives
+    ("#include", "file"). A value keeps its text with each run of white space made one space, without the
+    final ';'. Raises SweepError for another # directive or an unclosed entry."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    text = "\n".join(re.sub(r"//.*", "", line) for line in text.splitlines())
+    found, i, n = [], 0, len(text)
+    while True:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n:
+            return found
+        if text[i] == "#":
+            end = text.find("\n", i)
+            line = text[i:end if end >= 0 else n].strip()
+            match = INCLUDE.fullmatch(line)
+            if not match:
+                raise SweepError(f"{source}: '{line}' is not supported (only #include \"file\")")
+            found.append(("#include", match.group(1)))
+            i = end if end >= 0 else n
+            continue
+        start = i
+        while i < n and not text[i].isspace() and text[i] not in ";{":
+            i += 1
+        name = text[start:i]
+        while i < n and text[i].isspace():
+            i += 1
+        start, stack, quoted = i, [], False
+        subdict = i < n and text[i] == "{"            # a sub-dictionary ends at its '}', not at a ';'
+        while i < n:
+            c = text[i]
+            if c == '"':
+                quoted = not quoted
+            elif quoted:
+                pass
+            elif c in CLOSE:
+                stack.append(CLOSE[c])
+            elif stack and c == stack[-1]:
+                stack.pop()
+                if subdict and not stack:
+                    i += 1
+                    break
+            elif c == ";" and not stack:
+                break
+            i += 1
+        else:
+            raise SweepError(f"{source}: the entry {name} is not closed")
+        found.append((name, " ".join(text[start:i].split())))
+        if i < n and text[i] == ";":
+            i += 1
+
+
+def resolve(path, _seen=()):
+    """{name: value} of a parameter file, with its #include files read in place (a path relative to the
+    including file, as PyFoam reads it). An entry overrides an earlier one of the same name, as in OpenFOAM."""
+    path = Path(path)
+    if path.resolve() in _seen:
+        raise SweepError(f"{path} includes itself")
+    values = {}
+    for name, value in entries(path.read_text(), path):
+        if name != "#include":
+            values[name] = value
+            continue
+        included = path.parent / value
+        if not included.is_file():
+            raise SweepError(f"{path}: the included file {included} does not exist")
+        values.update(resolve(included, _seen + (path.resolve(),)))
+    return values
+
+
 def read_table(table, defaults):
     """(columns, rows) of a .cases file, checked against the parameter names in `defaults`.
 
@@ -66,11 +142,11 @@ def read_table(table, defaults):
     if not lines or lines[0][0] != "name":
         raise SweepError(f"{table}: the first row must be a header that starts with 'name'")
     columns, rows = lines[0], lines[1:]
-    known = Path(defaults).read_text()
+    known = resolve(defaults)
     for column in columns[1:]:
         # A misspelled parameter would otherwise be ignored without a message.
-        if not re.search(rf"^[ \t]*{re.escape(column)}\s", known, re.M):
-            raise SweepError(f"{table}: {column} is not in {defaults}")
+        if column not in known:
+            raise SweepError(f"{table}: {column} is not in {defaults} or the files it includes")
     names = set()
     for row in rows:
         if len(row) != len(columns):
@@ -143,12 +219,32 @@ def finished(case, solver):
 
 
 def case_inputs(values, parameters, defaults):
-    """Everything that sets the parameters of a case, as kept in its sweep.inputs."""
-    lines = [values]
+    """Everything that sets the parameters of a case, as kept in its sweep.inputs: the values string, then
+    one 'name value;' line per parameter, sorted, with the value the case gets from `defaults` (and the
+    files it includes) and the study `parameters`."""
+    resolved = resolve(defaults)
     if Path(parameters).is_file():
-        lines += strip_comments(Path(parameters).read_text())
-    lines += strip_comments(Path(defaults).read_text())
-    return "\n".join(lines)
+        resolved.update(resolve(parameters))
+    return "\n".join([values] + [f"{name} {value};" for name, value in sorted(resolved.items())])
+
+
+def same_inputs(kept, inputs):
+    """True if the text of a sweep.inputs file sets the same values as `inputs` (from case_inputs).
+
+    The first line (the values string) must match, and the parameters must have the same values in any
+    order. Files written before the parameters were resolved list the study parameters, then
+    default.parameters, so the first entry of a name wins.
+    """
+    def read(text):
+        first, _, rest = text.strip("\n").partition("\n")
+        values = {}
+        for name, value in entries(rest):
+            values.setdefault(name, value)
+        return first.strip(), values
+    try:
+        return read(kept) == read(inputs)
+    except SweepError:
+        return False
 
 
 def last_time(case, solver):
@@ -270,7 +366,7 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, templa
             if not finished(case, solver):
                 raise SweepError(f"{case} exists but did not finish. Move it to the Trash and run again.")
             kept = case / INPUTS_NAME
-            if not kept.is_file() or kept.read_text().rstrip("\n") != inputs:
+            if not kept.is_file() or not same_inputs(kept.read_text(), inputs):
                 raise SweepError(f"{case} was built with other settings (compare {kept}). "
                                  "Move it to the Trash and run again.")
             print(f"{case}: already finished, skipping")
@@ -280,7 +376,10 @@ def _run_cases(study, columns, rows, out, template, defaults, parameters, templa
             continue
 
         print(f"{case}: building with {values}")
-        command = ["pyFoamPrepareCase.py", str(case), f"--clone-case={template}"]
+        # The template's default.parameters, not the case's copy: an #include path in it is relative to its
+        # own folder, and the case is one folder deeper (cases/STUDY/name).
+        command = ["pyFoamPrepareCase.py", str(case), f"--clone-case={template}", "--no-default-parameter-file",
+                   f"--parameter-file={defaults}"]
         if parameters.is_file():
             command.append(f"--parameter-file={parameters}")
         command.append(f"--values-string={values}")
