@@ -29,6 +29,9 @@ Models:
 - A high-shear (asymptotic) viscosity as a cubic in hematocrit, for a
   quasi-Newtonian model: a constant viscosity that depends on hematocrit only.
 
+blood_density gives the density from hematocrit. case_viscosity gives the
+viscosity settings of a case (for derivedParameters.py).
+
 Each model's coefficients are a named parameter set (a dict) below; a set is
 chosen with the `variant` (Quemada) or `params` (MKM5, MKM9) argument, by name or as a
 dict. Hematocrit is a fraction (0.45, not 45). Viscosities are in mPa s.
@@ -36,8 +39,12 @@ dict. Hematocrit is a fraction (0.45, not 45). Viscosities are in mPa s.
 
 import numpy as np
 
+from .units import kinematic_viscosity
+
 
 MU_PLASMA_MPA_S = 1.23      # nominal plasma viscosity (Hund et al. 2017)
+RHO_PLASMA_KG_M3 = 1025.0   # typical plasma density
+RHO_CELLS_KG_M3 = 1100.0    # typical red-cell density
 
 
 def _check_fraction(hct):
@@ -320,6 +327,19 @@ def high_shear_viscosity(hct, coef=HIGH_SHEAR_CUBIC):
     return _cubic(coef, hct)
 
 
+# --- Density -------------------------------------------------------------------------------------------------------
+
+def blood_density(hct, rho_plasma=RHO_PLASMA_KG_M3, rho_cells=RHO_CELLS_KG_M3):
+    """Density of blood in kg/m^3, the volume-weighted mean of plasma and red cells:
+
+        rho = rho_plasma + hct * (rho_cells - rho_plasma)      (1025 + 75 hct with the default densities)
+
+    hct is a fraction. Returns a float for a scalar hct.
+    """
+    _check_fraction(np.asarray(hct, dtype=float))
+    return rho_plasma + hct * (rho_cells - rho_plasma)
+
+
 # --- OpenFOAM and geometry helpers ---------------------------------------------------------------------------------
 
 def couette_wall_shear_rate(omega, Ri, Ro):
@@ -356,3 +376,34 @@ def openfoam_nu_table(hct, rho, gamma_min=1e-3, gamma_max=1e5, per_decade=20, **
     to 0.
     """
     return strain_rate_function_table(lambda g: quemada(hct, g, **quemada_kw), rho, gamma_min, gamma_max, per_decade)
+
+
+VISCOSITY_MODELS = ("newtonian", "quemada_newtonian", "quemada")
+
+
+def case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s=None, hct=None, quemada_set="das", temperature_C=25.0):
+    """Viscosity settings of a case whose inner wall rotates, for a case template's derivedParameters.py.
+
+    model         : "newtonian": constant viscosity mu_mPa_s.
+                    "quemada_newtonian": constant viscosity, the Quemada viscosity (quemada_set) at hct and the
+                    shear rate gamma_ref.
+                    "quemada": shear-thinning Quemada viscosity at hct, as a strainRateFunction table.
+    omega         : speed of the inner wall, rad/s
+    Ri, Ro        : inner and outer radius, m
+    rho           : density, kg/m^3
+    temperature_C : the plasma viscosity MU_PLASMA_MPA_S (at 25 C) is scaled by temp_correction; 25 = no correction
+    Returns (gamma_ref, nu, nu_table):
+      gamma_ref : couette_wall_shear_rate(omega, Ri, Ro), 1/s
+      nu        : kinematic viscosity, m^2/s. For "quemada" it is the value at gamma_ref, as a reference value
+                  (e.g. for a Taylor number)
+      nu_table  : the strainRateFunction table (openfoam_nu_table) for "quemada", otherwise ""
+    """
+    gamma_ref = couette_wall_shear_rate(omega, Ri, Ro)
+    if model == "newtonian":
+        return gamma_ref, kinematic_viscosity(mu_mPa_s, rho), ""
+    if model not in VISCOSITY_MODELS:
+        raise ValueError(f"unknown viscosity_model {model!r}; use {', '.join(VISCOSITY_MODELS)}")
+    mu_plasma = MU_PLASMA_MPA_S * temp_correction(temperature_C)
+    nu = kinematic_viscosity(float(quemada(hct, gamma_ref, quemada_set, mu_plasma=mu_plasma)), rho)
+    table = openfoam_nu_table(hct, rho, variant=quemada_set, mu_plasma=mu_plasma) if model == "quemada" else ""
+    return gamma_ref, nu, table

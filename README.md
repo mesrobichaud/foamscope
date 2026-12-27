@@ -453,6 +453,14 @@ vm.carreau(g)                            # Carreau fit compiled by Cho and Kense
   viscosity that OpenFOAM's `strainRateFunction` viscosity model reads, e.g.
   `strain_rate_function_table(lambda g: mkm5(0.45, g, T=37), 1050)`.
   `openfoam_nu_table(hct, rho)` does the same for the Quemada model.
+- `blood_density(hct)` is the density in kg/m^3, mixed by volume from plasma
+  (1025) and red cells (1100): 1025 + 75 hct.
+- `case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s, hct, quemada_set,
+  temperature_C)` returns `(gamma_ref, nu, nu_table)` for a case template's
+  `derivedParameters.py`. `model` is `newtonian` (constant `mu_mPa_s`),
+  `quemada_newtonian` (constant: the Quemada viscosity at the Couette wall
+  shear rate `gamma_ref`) or `quemada` (shear-thinning, as a table; `nu` is
+  then the value at `gamma_ref`).
 
 ### Unit conversion
 
