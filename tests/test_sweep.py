@@ -1,6 +1,7 @@
 """foamscope.sweep with a fake runner (no OpenFOAM, no PyFoam)."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -180,13 +181,42 @@ def test_include_is_read_and_its_changes_count(base_case):
     shared.write_text("Ri_mm 5.725;\nspeed_rpm 200;\n")
     defaults.write_text('#include "../../../design.parameters"\nviscosity_model newtonian;\nend_time_s 1;\n')
     assert sweep.run_study("rpm", runner=FakeRunner(), which=which) == 0
-    # Changing a value in the included file stops the study.
-    shared.write_text("Ri_mm 5.0;\n")
+    # Changing a value in the included file stops the study (Ri_mm is a column: speed_rpm).
+    shared.write_text("Ri_mm 5.725;\nspeed_rpm 250;\n")
     with pytest.raises(SweepError, match="built with other settings"):
         sweep.run_study("rpm", runner=FakeRunner(), which=which)
     shared.unlink()
     with pytest.raises(SweepError, match="does not exist"):
         sweep.run_study("rpm", dry_run=True, which=which)
+
+
+def test_added_parameter_is_not_a_change(base_case):
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    defaults = base_case / "base" / "annulus-2D" / "default.parameters"
+    defaults.write_text(DEFAULTS + "fill_volume_uL 500;\n")
+    runner = FakeRunner()
+    assert sweep.run_study("rpm", runner=runner, which=which) == 0
+    assert runner.calls == []
+    # Rebuilt with fill_volume_uL in its sweep.inputs, then the template drops it again.
+    for case in (base_case / "cases" / "rpm").iterdir():
+        shutil.rmtree(case)
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    # A parameter the kept file has and the template no longer has is a change.
+    defaults.write_text(DEFAULTS)
+    with pytest.raises(SweepError, match="built with other settings"):
+        sweep.run_study("rpm", runner=FakeRunner(), which=which)
+
+
+def test_default_overridden_by_the_row_is_not_compared(base_case):
+    """speed_rpm is a column of rpm.cases, so a new default speed does not change any case."""
+    sweep.run_study("rpm", runner=FakeRunner(), which=which)
+    defaults = base_case / "base" / "annulus-2D" / "default.parameters"
+    defaults.write_text(DEFAULTS.replace("speed_rpm     200", "speed_rpm     300"))
+    runner = FakeRunner()
+    assert sweep.run_study("rpm", runner=runner, which=which) == 0
+    assert runner.calls == []
+    defaults.write_text(DEFAULTS.replace("newtonian", "quemada"))      # also a column: not compared
+    assert sweep.run_study("rpm", runner=FakeRunner(), which=which) == 0
 
 
 def test_old_inputs_files_still_match(base_case):

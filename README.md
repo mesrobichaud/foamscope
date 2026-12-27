@@ -460,7 +460,9 @@ vm.carreau(g)                            # Carreau fit compiled by Cho and Kense
   `derivedParameters.py`. `model` is `newtonian` (constant `mu_mPa_s`),
   `quemada_newtonian` (constant: the Quemada viscosity at the Couette wall
   shear rate `gamma_ref`) or `quemada` (shear-thinning, as a table; `nu` is
-  then the value at `gamma_ref`).
+  then the value at `gamma_ref`). For the Quemada models it raises
+  `ValueError` if `rho` is not `blood_density(hct)` (within
+  `density_tolerance`, 0.1 kg/m^3; `None` turns the check off).
 
 ### Unit conversion
 
@@ -741,8 +743,11 @@ foam-sweep rpm_sweep --build-only           # build only, e.g. to run with foam-
   with other settings. Each case keeps its settings in `sweep.inputs`: the
   row, then the value of every parameter after `default.parameters`, the
   files it includes and the study parameters. A changed value in any of
-  these counts; moving a value from one file to another without changing it
-  does not. Move such a case to the Trash to rebuild it.
+  these counts, and so does a parameter that was removed. Moving a value
+  from one file to another without changing it does not, nor does a
+  parameter added to the template after the case was built. Give a new
+  parameter a default that keeps the old behaviour. Move such a case to the
+  Trash to rebuild it.
 - `foam-sweep` gives PyFoam the template's `default.parameters`
   (`--no-default-parameter-file --parameter-file=base/<template>/default.parameters`),
   so an `#include` path in it is read from the template's folder, not from

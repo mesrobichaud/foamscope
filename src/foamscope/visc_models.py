@@ -381,7 +381,8 @@ def openfoam_nu_table(hct, rho, gamma_min=1e-3, gamma_max=1e5, per_decade=20, **
 VISCOSITY_MODELS = ("newtonian", "quemada_newtonian", "quemada")
 
 
-def case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s=None, hct=None, quemada_set="das", temperature_C=25.0):
+def case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s=None, hct=None, quemada_set="das", temperature_C=25.0,
+                   density_tolerance=0.1):
     """Viscosity settings of a case whose inner wall rotates, for a case template's derivedParameters.py.
 
     model         : "newtonian": constant viscosity mu_mPa_s.
@@ -392,6 +393,8 @@ def case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s=None, hct=None, quemada_s
     Ri, Ro        : inner and outer radius, m
     rho           : density, kg/m^3
     temperature_C : the plasma viscosity MU_PLASMA_MPA_S (at 25 C) is scaled by temp_correction; 25 = no correction
+    density_tolerance : the Quemada models raise ValueError if rho differs from blood_density(hct) by more than
+                    this (kg/m^3), so that the density follows the hematocrit. None: no check
     Returns (gamma_ref, nu, nu_table):
       gamma_ref : couette_wall_shear_rate(omega, Ri, Ro), 1/s
       nu        : kinematic viscosity, m^2/s. For "quemada" it is the value at gamma_ref, as a reference value
@@ -403,6 +406,9 @@ def case_viscosity(model, omega, Ri, Ro, rho, mu_mPa_s=None, hct=None, quemada_s
         return gamma_ref, kinematic_viscosity(mu_mPa_s, rho), ""
     if model not in VISCOSITY_MODELS:
         raise ValueError(f"unknown viscosity_model {model!r}; use {', '.join(VISCOSITY_MODELS)}")
+    if density_tolerance is not None and abs(rho - blood_density(hct)) > density_tolerance:
+        raise ValueError(f"density {rho:g} kg/m^3 is not blood_density(hct={hct:g}) = {blood_density(hct):g} kg/m^3; "
+                         "set the density to that value")
     mu_plasma = MU_PLASMA_MPA_S * temp_correction(temperature_C)
     nu = kinematic_viscosity(float(quemada(hct, gamma_ref, quemada_set, mu_plasma=mu_plasma)), rho)
     table = openfoam_nu_table(hct, rho, variant=quemada_set, mu_plasma=mu_plasma) if model == "quemada" else ""

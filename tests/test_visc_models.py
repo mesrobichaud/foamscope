@@ -44,6 +44,14 @@ def test_case_viscosity_values():
     assert math.isfinite(nu_q) and nu_q > 0.0
 
 
+def test_case_viscosity_checks_the_density():
+    omega, Ri, Ro = units.rpm_to_rad_s(600), 5.725e-3, 6.35e-3
+    with pytest.raises(ValueError, match=r"density 1050 kg/m\^3 is not blood_density\(hct=0.45\) = 1058.75"):
+        vm.case_viscosity("quemada", omega, Ri, Ro, 1050.0, hct=0.45)
+    vm.case_viscosity("quemada", omega, Ri, Ro, 1050.0, hct=0.45, density_tolerance=None)
+    vm.case_viscosity("newtonian", omega, Ri, Ro, 1050.0, mu_mPa_s=3.5, hct=0.45)     # no check
+
+
 def test_case_viscosity_unknown_model():
     with pytest.raises(ValueError, match="unknown viscosity_model 'carreau'"):
         vm.case_viscosity("carreau", 1.0, 1.0, 2.0, 1000.0)

@@ -33,6 +33,7 @@ project's run-history.jsonl (foamscope.history).
 """
 
 import argparse
+import ast
 import re
 import shutil
 import subprocess
@@ -231,9 +232,12 @@ def case_inputs(values, parameters, defaults):
 def same_inputs(kept, inputs):
     """True if the text of a sweep.inputs file sets the same values as `inputs` (from case_inputs).
 
-    The first line (the values string) must match, and the parameters must have the same values in any
-    order. Files written before the parameters were resolved list the study parameters, then
-    default.parameters, so the first entry of a name wins.
+    The first line (the values string) must match, and every parameter of the kept file must have the
+    same value in `inputs`, in any order. A parameter that only `inputs` has was added to the template
+    after the case was built, and is not counted as a change. A parameter that the values string sets is
+    not compared either: the values string overrides it, and the values strings are equal. Files written
+    before the parameters were resolved list the study parameters, then default.parameters, so the first
+    entry of a name wins.
     """
     def read(text):
         first, _, rest = text.strip("\n").partition("\n")
@@ -242,9 +246,16 @@ def same_inputs(kept, inputs):
             values.setdefault(name, value)
         return first.strip(), values
     try:
-        return read(kept) == read(inputs)
+        (kept_first, kept_values), (first, values) = read(kept), read(inputs)
     except SweepError:
         return False
+    if kept_first != first:
+        return False
+    try:
+        overridden = set(ast.literal_eval(first))
+    except (ValueError, SyntaxError, TypeError):
+        overridden = set()
+    return all(values.get(name) == value for name, value in kept_values.items() if name not in overridden)
 
 
 def last_time(case, solver):
