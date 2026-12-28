@@ -116,6 +116,7 @@ def test_push_refuses_existing_folder(tmp_path):
     assert "--delete" not in rsync and "BatchMode=yes" in " ".join(rsync)
     assert rsync[-1].startswith("xeon:foamscope-runs/") and rsync[-2] == f"{case}/"
     assert all(c[1:3] == ["-o", "BatchMode=yes"] for c in fake.commands("ssh"))
+    assert "/dynamicCode/" in rsync                       # the server builds its own coded code
 
 
 def test_run_starts_tmux_and_logs(tmp_path):
@@ -210,3 +211,4 @@ def test_pull(tmp_path):
     assert any("reconstructPar" in c[-1] for c in done.commands("ssh"))
     copy = done.commands("rsync")[-1]
     assert "processor*" in copy and copy[-1] == f"{case}/"
+    assert "/dynamicCode/" in copy                        # nor is the server's build copied back

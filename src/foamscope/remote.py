@@ -37,6 +37,7 @@ SCRIPT_NAME = "foamscope-run.sh"        # in the server's copy of the case: the 
 EXIT_NAME = "foamscope-run.exit"        # in the server's copy of the case: "<exit status> <end> <start>" at the end
 WAIT_NAME = "foamscope-run.wait"        # in the server's copy of the case while it waits for another run (--after)
 WAIT_SECONDS = 30                       # how often a waiting run checks whether the other run has ended
+BUILD_NAME = "dynamicCode"              # coded code compiled for one machine; never copied, each one builds its own
 LOG_MARK = "@@foamscope-log@@"          # separates the status lines from the log in the status reply
 TAIL_LINES = 2000                       # log lines read for the progress estimate
 
@@ -318,7 +319,9 @@ def push(case, cfg, force=False, runner=subprocess.run):
                           "not in the local case are kept.")
     ssh(host, f"mkdir -p {shlex.quote(str(path))}", runner)
     step(f"copying {short_name(case)} to {host}...")
-    rsync(f"{case}/", f"{host}:{path}/", runner, options=["--exclude", STATE_NAME])
+    # dynamicCode/ holds the coded code with its SHA1 and the library built here. OpenFOAM takes source with a
+    # matching SHA1 as built and skips the build, so a copy would leave the server without its own library.
+    rsync(f"{case}/", f"{host}:{path}/", runner, options=["--exclude", STATE_NAME, "--exclude", f"/{BUILD_NAME}/"])
     return path
 
 
@@ -480,7 +483,7 @@ def pull(case, cfg, outputs=False, force=False, runner=subprocess.run):
     step(f"copying {short_name(case)} from {host}...")
     rsync(source, f"{case}/", runner,
           options=["--exclude", "processor*", "--exclude", SCRIPT_NAME, "--exclude", EXIT_NAME,
-                   "--exclude", WAIT_NAME])
+                   "--exclude", WAIT_NAME, "--exclude", f"/{BUILD_NAME}/"])     # dynamicCode/: as in push
     _record_finish(case, state, info)
 
 

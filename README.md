@@ -298,12 +298,12 @@ packages, it is `source /usr/lib/openfoam/openfoam2606/etc/bashrc`. The options
 
 | Command | Does |
 |---|---|
-| `push CASE` | Copies the case to `run_dir/<project folder>/<case path in the project>` on the server. Refuses if that folder exists, unless `--force` is given. `--force` copies over it and keeps files there that are not in the local case |
+| `push CASE` | Copies the case to `run_dir/<project folder>/<case path in the project>` on the server. Refuses if that folder exists, unless `--force` is given. `--force` copies over it and keeps files there that are not in the local case. `dynamicCode/` is not copied: OpenFOAM takes coded code whose SHA1 matches as already built, so a copy from another computer would leave the server without its own library, and the run stops with an unknown patch field type. The server builds its own on the first run |
 | `run CASE` | Checks that `-np` matches the processor folders or `numberOfSubdomains` of `system/decomposeParDict`, pushes the case if it is not on the server, writes `foamscope-run.sh` into it, and starts that script in a tmux session named after the case. The script sets up OpenFOAM (`env`), runs `decomposePar` if there are no processor folders, runs the solver named in `system/controlDict` with its output in `log.<solver>`, and writes the exit status and time to `foamscope-run.exit` |
 | `run CASE --after OTHER` | The same, but the script first waits until the tmux session of `OTHER` has ended (finished, failed or stopped), checking every 30 s. `OTHER` must have been started with `foam-remote` on the same server. A chain works: `OTHER` may itself be waiting |
 | `status [CASE ...]` | For each case started with `foam-remote` (default: every one in the project): waiting, running, finished, failed or stopped; the latest time, the share of `endTime` done and, while running, the time left estimated from `ClockTime` in the log |
 | `pull CASE --outputs` | Copies `postProcessing/` and the `log.*` files back, while the case runs |
-| `pull CASE` | Refuses while the case runs (unless `--force`). Runs `reconstructPar -newTimes` on the server if the case was run in parallel, then copies the case back without the processor folders |
+| `pull CASE` | Refuses while the case runs (unless `--force`). Runs `reconstructPar -newTimes` on the server if the case was run in parallel, then copies the case back without the processor folders and `dynamicCode/` |
 
 `run` writes `.foamscope-remote.json` into the local case, so `status` and
 `pull` know where it runs. `run` adds a `case-start` record to the run history,
