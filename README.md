@@ -363,6 +363,9 @@ d, uy = post.sample_line(mesh, (0.0055, 0, z), (0.00635, 0, z), "U", which="y")
 | `post.use_style()` | Sets matplotlib defaults for print figures |
 | `post.plot_field(ax, mesh, "U", which="mag")` | Draws a field on the cells of a 2D mesh. `transform=` maps coordinates, for example to unroll an annulus |
 | `post.component(values, which)` | Reduces a vector field to its magnitude or one component |
+| `post.cylindrical(points, vectors, sign=1)` | Radial, azimuthal and axial components about the z axis. `sign=` makes the azimuthal component positive in the direction of rotation |
+| `post.diverging_cmap(flip=False)` | Red below zero, grey at zero, blue above. `flip=True` swaps the colours, for a quantity where red reads as high, such as pressure |
+| `post.diverging_norm(values)`, `post.diverging_ticks(norm)` | Puts zero at the grey middle. The two arms run to the lowest and highest value, and the shorter arm runs to at least 5 % of the longer one |
 | `post.sample_line(mesh, start, end, "U")` | Samples a field along a line, linearly interpolated between cells |
 | `post.cell_centres(mesh)`, `post.cell_vertices(mesh)` | Cell geometry |
 | `monitor.find_series(case)`, `monitor.read_dat(paths)` | Time histories from `postProcessing/`, for the newest run |
@@ -370,6 +373,40 @@ d, uy = post.sample_line(mesh, (0.0055, 0, z), (0.00635, 0, z), "U", which="y")
 `sample_line` interpolates between cell centres, so values within half a cell
 of a wall are not exact. For example, the velocity at a moving wall reads
 slightly below the wall speed. Use cell values when that matters.
+
+### Plane sections of a 3D case
+
+`foamscope.section` cuts a mesh with a plane and draws each cut cell as a
+polygon with its own value, as `plot_field` does for a 2D mesh. It works for any
+mesh with its axis of rotation on the z axis.
+
+```python
+import matplotlib.pyplot as plt
+from foamscope import post, section
+
+mesh, t = post.read_case("cases/<name>")
+s = section.cut(mesh, z=7.5e-3)           # horizontal plane at z = 7.5 mm: an r-theta section
+s = section.cut(mesh, theta=180.0)        # half-plane from the z axis at 180 degrees: an r-z section
+u_r, u_theta, u_z = post.cylindrical(s.centres, s["U"])
+
+fig, ax = plt.subplots()
+pc = section.plot_section(ax, s, u_theta, cmap=post.diverging_cmap(),
+                          norm=post.diverging_norm(u_theta), R=0.00635, K=4)
+fig.colorbar(pc, ax=ax)
+```
+
+`cut` moves the plane to the nearest cell centre, so that it does not run
+along cell faces. Give `snap=False` to cut exactly where you ask. Without `z` or
+`theta`, it cuts through the middle of the mesh height, which is the section of
+a one-cell-thick r-theta mesh. For an r-z wedge, give `theta=0`. The `Section`
+it returns holds the polygons, the outline (walls and other boundaries), the
+polygon centres and areas, and the cell values (`s["U"]`).
+
+`plot_section` with `R` and `K` draws the distance from the wall at radius `R`
+`K` times larger, so that a thin gap can be seen. The wall keeps its true size.
+In an r-theta section, cells that would be drawn past the axis are left out,
+and `section.in_view(s, R, K)` says which. In an r-z section, the axes are cut
+at the drawn axis, and the tick labels give the true radius.
 
 ### Shear-rate distributions
 

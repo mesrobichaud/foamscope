@@ -54,6 +54,7 @@ A new parameter touches `default.parameters`, then `derivedParameters.py` if it 
 
 - `paraview_view.py` runs inside ParaView's own Python and cannot import `foamscope`. `pv.py` launches it with `pvbatch` (options on the command line) or the ParaView GUI (options in the `PV_CASE` and `PV_ARGS` environment variables). Do not name a module `paraview.py`: ParaView would import it in place of its own `paraview` package.
 - `post.read_case` and `post.read_patch` read cases through pyvista's OpenFOAM reader. They create an empty `<case>.foam` file if the case has none. `post.case_parameters` reads `PyFoamPrepareCaseParameters`.
+- `section.cut` reads `PolyData.irregular_faces` once per cut. pyvista rebuilds that list on every access, so indexing it once per polygon makes the cut take time proportional to the square of the polygon count.
 - `shear.write_fields` runs `postProcess -funcs '(grad(U) writeCellVolumes)'` through the `openfoam` launcher. `volume_samples` and `wall_samples` raise `KeyError` until it has run for that time.
 - `monitor.find_series` returns only the newest run of each function object. On a re-run, OpenFOAM writes `<name>_<startTime>.dat` beside the old file. `monitor.read_dat` joins the files of a restart.
 - `history.log_event` appends one JSON line to `run-history.jsonl` at the git repository root above the base case (the base case folder outside git), so one file holds every base case of a project. It must never raise: a sweep calls it between runs. The wall time of a finish event is measured from the matching start event in the file.

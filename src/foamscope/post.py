@@ -23,11 +23,14 @@ import numpy as np
 
 
 # ---------------------------------------------------------------------------
-# Colours. Sequential ramp: one hue, light to dark, for magnitudes. Series:
-# fixed order, used for line plots. Ink: text, axes and reference lines.
+# Colours. Sequential ramp: one hue, light to dark, for magnitudes. Diverging:
+# red below zero, grey at zero, the sequential blue above, for signed values.
+# Series: fixed order, used for line plots. Ink: text, axes and reference lines.
 # ---------------------------------------------------------------------------
 SEQUENTIAL = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5",
               "#256abf", "#184f95", "#104281", "#0d366b"]
+DIVERGING = ["#7a1a1b", "#ec4647", "#f6b8b8", "#efefef",
+             SEQUENTIAL[0], SEQUENTIAL[3], SEQUENTIAL[-1]]
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
 INK = "#0b0b0b"
 INK_SECONDARY = "#52514e"
@@ -39,6 +42,38 @@ def sequential_cmap(name="cfd_blue"):
     """Single-hue sequential colormap (light = low, dark = high)."""
     from matplotlib.colors import LinearSegmentedColormap
     return LinearSegmentedColormap.from_list(name, SEQUENTIAL)
+
+
+def diverging_cmap(flip=False):
+    """Diverging colormap: red below zero, grey at zero, blue above. With flip,
+    blue below and red above, for a quantity where red reads as high (pressure)."""
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list("cfd_diverging", DIVERGING)
+    return cmap.reversed() if flip else cmap
+
+
+def diverging_norm(values, vmin=None, vmax=None, min_arm=0.05):
+    """Colour normalisation with zero at the grey middle of diverging_cmap().
+
+    The two arms run to the most negative and the most positive value, so they
+    can differ in length. The shorter arm runs to at least min_arm times the
+    longer one, so that a trace of the other sign is drawn faint instead of at
+    full colour. values is one array or a list of arrays (NaN is ignored);
+    vmin and vmax replace the limits found from it.
+    """
+    from matplotlib.colors import TwoSlopeNorm
+
+    arrays = [np.asarray(values, dtype=float)] if np.ndim(values[0]) == 0 else values
+    lo = min(np.nanmin(a) for a in arrays) if vmin is None else vmin
+    hi = max(np.nanmax(a) for a in arrays) if vmax is None else vmax
+    m = max(abs(lo), abs(hi)) or 1.0
+    return TwoSlopeNorm(vmin=min(lo, -min_arm * m), vcenter=0.0, vmax=max(hi, min_arm * m))
+
+
+def diverging_ticks(norm):
+    """Colour-bar ticks for diverging_norm(): both ends, their halves and zero."""
+    lo, hi = norm.vmin, norm.vmax
+    return [lo, lo / 2, 0.0, hi / 2, hi]
 
 
 def use_style(font_size=9):
@@ -166,6 +201,26 @@ def component(values, which=None):
         return np.linalg.norm(values, axis=1)
     index = {"x": 0, "y": 1, "z": 2}.get(which, which)
     return values[:, int(index)]
+
+
+def cylindrical(points, vectors, sign=1.0):
+    """Components of vectors about the z axis: (radial, azimuthal, axial).
+
+    points : (n, 3) positions, e.g. cell centres
+    vectors : (n, 3) values at those points, e.g. the velocity U
+    sign : multiplies the azimuthal component. With sign = +1 it is positive
+        counter-clockwise seen from +z; pass the sign of a rotation speed to
+        make it positive in the direction of rotation.
+
+    The radial and azimuthal components are NaN at points on the axis.
+    """
+    points, vectors = np.asarray(points, dtype=float), np.asarray(vectors, dtype=float)
+    x, y = points[:, 0], points[:, 1]
+    r = np.hypot(x, y)
+    r = np.where(r > 0.0, r, np.nan)
+    radial = (x * vectors[:, 0] + y * vectors[:, 1]) / r
+    azimuthal = sign * (x * vectors[:, 1] - y * vectors[:, 0]) / r
+    return radial, azimuthal, vectors[:, 2]
 
 
 # ---------------------------------------------------------------------------
