@@ -1,9 +1,11 @@
 """
 history.py -- keep a log of every study and case run in a project.
 
-One file, run-history.jsonl at the project root, holds the runs of every base
-case in the project. The project root is the git repository root above the
-base case folder, or the base case folder itself if it is not in a repository.
+One file, .foamscope/run-history.jsonl at the project root, holds the runs of
+every base case in the project. The project root is the git repository root
+above the base case folder, or the base case folder itself if it is not in a
+repository. A run-history.jsonl at the project root itself (where it was kept
+before) is used if .foamscope/ has none.
 Each line is one JSON record: a study sweep starting or finishing, or a case
 starting or finishing.
 
@@ -25,6 +27,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+PROJECT_DIR = ".foamscope"              # at the project root: the run history and the foam-remote settings
 LOG_NAME = "run-history.jsonl"
 EVENTS = ("sweep-start", "sweep-finish", "case-start", "case-finish")
 FIELDS = ("time", "event", "base_case", "study", "case", "solver", "status", "wall_time_s",
@@ -40,9 +43,16 @@ def project_root(folder="."):
     return folder
 
 
+def project_file(folder, name, old_name=None):
+    """<project root>/.foamscope/<name>, or <project root>/<old_name> if only that one exists."""
+    root = project_root(folder)
+    path, old = root / PROJECT_DIR / name, root / (old_name or name)
+    return old if old.exists() and not path.exists() else path
+
+
 def log_path(folder=".", log=None):
     """The history file of the project that holds `folder`, or `log` if given."""
-    return Path(log) if log else project_root(folder) / LOG_NAME
+    return Path(log) if log else project_file(folder, LOG_NAME)
 
 
 def base_case_name(base_case=".", root=None):
@@ -73,7 +83,7 @@ def git_state(base_case="."):
 
     Dirty means a tracked file anywhere in the repository has uncommitted
     changes, or the base case folder holds untracked files. Cases are
-    gitignored, so they do not count. The history file itself does not count.
+    gitignored, so they do not count. The history file and .foamscope/ do not count.
     """
     base = Path(base_case).resolve()
     root = project_root(base)
@@ -88,7 +98,7 @@ def git_state(base_case="."):
     dirty = False
     for line in status.splitlines():
         code, path = line[:2], line[3:].split(" -> ")[-1].strip('"')
-        if path.rstrip("/").endswith(LOG_NAME):
+        if path.rstrip("/").endswith(LOG_NAME) or path.startswith(PROJECT_DIR + "/"):
             continue
         if code != "??" or path.startswith(prefix) or prefix.startswith(path):
             dirty = True
@@ -164,6 +174,7 @@ def log_event(event, base_case=".", log=None, study=None, case=None, solver=None
             start = _start_time(read_history(path), record)
             if start:
                 record["wall_time_s"] = round(wall_time(start, record["time"]), 1)
+        path.parent.mkdir(exist_ok=True)
         with open(path, "a") as f:
             f.write(json.dumps(record) + "\n")
         return record
@@ -237,7 +248,7 @@ def _log_main(argv):
     ap.add_argument("--event", required=True, choices=EVENTS)
     ap.add_argument("--base-case", default=".", help="base case folder (default: .)")
     ap.add_argument("--log", metavar="PATH",
-                    help=f"history file (default: {LOG_NAME} at the project root)")
+                    help=f"history file (default: {PROJECT_DIR}/{LOG_NAME} at the project root)")
     ap.add_argument("--study")
     ap.add_argument("--case")
     ap.add_argument("--solver")
@@ -260,7 +271,7 @@ def main(argv=None):
     ap.add_argument("folder", nargs="?", default=".",
                     help="any folder in the project (default: .)")
     ap.add_argument("--log", metavar="PATH",
-                    help=f"history file (default: {LOG_NAME} at the project root)")
+                    help=f"history file (default: {PROJECT_DIR}/{LOG_NAME} at the project root)")
     ap.add_argument("--base-case", help="only this base case, e.g. ref_wedge")
     ap.add_argument("--study", help="only this study")
     ap.add_argument("--case", help="only this case")

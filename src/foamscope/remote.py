@@ -12,8 +12,10 @@ tmux session, and copied back:
     foam-remote pull cases/tilt3d --outputs    # copy postProcessing/ and the logs back, for foam-monitor
     foam-remote pull cases/tilt3d              # reconstruct on the server, then copy the case back
 
-The server and its OpenFOAM set-up come from foamscope-remote.toml at the
+The server and its OpenFOAM set-up come from .foamscope/remote.toml at the
 project root (the git repository root above the case), or from the options.
+A foamscope-remote.toml at the project root itself (where it was kept before)
+is used if .foamscope/ has none.
 Everything goes through the system's ssh and rsync, with BatchMode so that ssh
 never asks for a password: the SSH set-up (keys, ~/.ssh/config, the server's
 firewall) decides who can connect. This module stores no passwords or keys,
@@ -31,7 +33,9 @@ from pathlib import Path, PurePosixPath
 
 from foamscope import history
 
-CONFIG_NAME = "foamscope-remote.toml"   # at the project root; machine-specific, keep it out of git
+CONFIG_NAME = "remote.toml"             # in .foamscope/ at the project root; machine-specific, keep it out of git
+OLD_CONFIG_NAME = "foamscope-remote.toml"   # at the project root itself, where it was kept before
+CONFIG_PLACE = f"{history.PROJECT_DIR}/{CONFIG_NAME}"
 STATE_NAME = ".foamscope-remote.json"   # in the local case: where and how it was started
 SCRIPT_NAME = "foamscope-run.sh"        # in the server's copy of the case: the run script
 EXIT_NAME = "foamscope-run.exit"        # in the server's copy of the case: "<exit status> <end> <start>" at the end
@@ -84,9 +88,9 @@ def clear_step():
 # --- Configuration -------------------------------------------------------------------------------------------------
 
 def load_config(folder=".", overrides=None):
-    """Settings from CONFIG_NAME at the project root of `folder`, then the overrides that are not None."""
+    """Settings from CONFIG_PLACE at the project root of `folder`, then the overrides that are not None."""
     cfg = dict(DEFAULTS)
-    path = history.project_root(folder) / CONFIG_NAME
+    path = history.project_file(folder, CONFIG_NAME, OLD_CONFIG_NAME)
     if path.exists():
         try:
             import tomllib
@@ -106,7 +110,7 @@ def load_config(folder=".", overrides=None):
 def check_config(cfg):
     host = cfg["host"]
     if not host:
-        raise RemoteError(f"no server: set host in {CONFIG_NAME} at the project root, or give --host")
+        raise RemoteError(f"no server: set host in {CONFIG_PLACE} at the project root, or give --host")
     if not SAFE_WORD.match(str(host).replace("@", "")) or str(host).startswith("-"):
         raise RemoteError(f"host {host!r}: use an ssh host name or alias (letters, digits, . _ + - @)")
     if not SAFE_PATH.match(str(cfg["run_dir"])):
@@ -210,7 +214,7 @@ def run_script(solver, np, env="", mpirun=DEFAULTS["mpirun"], after_session=None
     if env:
         lines.append(env.strip())
     lines.append(f"command -v {solver} > /dev/null || "
-                 f"{{ echo '{solver} not found: check env in {CONFIG_NAME}' > log.{solver}; finish 127; }}")
+                 f"{{ echo '{solver} not found: check env in {CONFIG_PLACE}' > log.{solver}; finish 127; }}")
     if np > 1:
         lines.append("[ -d processor0 ] || decomposePar > log.decomposePar 2>&1 || finish $?")
         lines.append(f"{mpirun} -np {np} {solver} -parallel > log.{solver} 2>&1")
@@ -497,7 +501,7 @@ def _table(rows):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="foam-remote", description="Run OpenFOAM cases on another computer over SSH.",
-                                 epilog=f"Settings: {CONFIG_NAME} at the project root; the options override it.")
+                                 epilog=f"Settings: {CONFIG_PLACE} at the project root; the options override it.")
     sub = ap.add_subparsers(dest="command", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--host", help="ssh host or alias of the server")

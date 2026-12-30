@@ -73,14 +73,18 @@ def test_paths_and_identity(tmp_path):
 
 def test_config_file_and_checks(tmp_path):
     (tmp_path / ".git").mkdir()
-    (tmp_path / remote.CONFIG_NAME).write_text('host = "xeon"\nnp = 20\nenv = """\nsource a/etc/bashrc\n"""\n')
+    (tmp_path / remote.OLD_CONFIG_NAME).write_text('host = "old"\n')     # read while .foamscope/ has none
+    assert remote.load_config(tmp_path)["host"] == "old"
+    path = tmp_path / ".foamscope" / remote.CONFIG_NAME
+    path.parent.mkdir()
+    path.write_text('host = "xeon"\nnp = 20\nenv = """\nsource a/etc/bashrc\n"""\n')
     cfg = remote.load_config(tmp_path, dict(np=4, host=None))
     assert cfg["host"] == "xeon" and cfg["np"] == 4 and "bashrc" in cfg["env"]
     for bad in (dict(host=None), dict(host="-oProxyCommand=x"), dict(host="a b"), dict(run_dir="a b"),
                 dict(np=0)):
         with pytest.raises(RemoteError):
             remote.check_config(config(**bad))
-    (tmp_path / remote.CONFIG_NAME).write_text('host = "xeon"\nhots = 1\n')
+    path.write_text('host = "xeon"\nhots = 1\n')
     with pytest.raises(RemoteError, match="unknown"):
         remote.load_config(tmp_path)
 
@@ -129,7 +133,7 @@ def test_run_starts_tmux_and_logs(tmp_path):
     script = next(i for c, i in fake.calls if c[0] == "ssh" and c[-1].startswith("cat > "))
     assert "-np 4 pimpleFoam -parallel" in script
     assert json.loads((case / remote.STATE_NAME).read_text())["session"] == state["session"]
-    records = history.read_history(tmp_path / "run-history.jsonl")
+    records = history.read_history(tmp_path / ".foamscope" / "run-history.jsonl")
     assert records[-1]["event"] == "case-start" and records[-1]["host"] == "xeon"
     assert records[-1]["study"] == "sweep" and records[-1]["case"] == "c1"
 
@@ -150,7 +154,8 @@ def test_status_and_finish_record(tmp_path):
     rows = remote.status([case], runner=fake)
     assert rows[0][2:5] == ("finished", "1", "50 %")
     remote.status([case], runner=fake)                    # a second look writes no second record
-    finishes = [r for r in history.read_history(tmp_path / "run-history.jsonl") if r["event"] == "case-finish"]
+    finishes = [r for r in history.read_history(tmp_path / ".foamscope" / "run-history.jsonl")
+                if r["event"] == "case-finish"]
     assert len(finishes) == 1 and finishes[0]["status"] == 0 and finishes[0]["host"] == "xeon"
     assert remote.started_cases(tmp_path) == [case]
 
@@ -179,7 +184,7 @@ def test_run_after_waits_then_logs_real_start(tmp_path):
     assert f"while tmux has-session -t ={first_state['session']} " in script
     assert script.index("has-session") < script.index("pimpleFoam >")
     assert state["after"] == "annulus/cases/sweep/c1" and state["start_logged"] is False
-    path = tmp_path / "run-history.jsonl"
+    path = tmp_path / ".foamscope" / "run-history.jsonl"
     assert [r["case"] for r in history.read_history(path)] == ["c1"]      # no start record while queued
 
     waiting = FakeRunner({"has-session": (0, f"waiting\nnone\n{remote.LOG_MARK}\n")})

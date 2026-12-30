@@ -8,10 +8,11 @@
 # pip install -e .
 *.egg-info/
 
-# Run history of the example runs (foam-history): local to each computer
+# Run history of the example runs (foam-history, local to each computer) and the
+# server settings of foam-remote (machine-specific); the second and third lines
+# are where earlier versions kept them
+/.foamscope/
 /run-history.jsonl
-
-# Server settings of foam-remote: machine-specific
 /foamscope-remote.toml
 
 # Meshes -- regenerate with the builders in examples/geometry/

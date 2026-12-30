@@ -17,9 +17,21 @@ def make_project(tmp_path):
 def test_project_root_and_log_path(tmp_path):
     root, base = make_project(tmp_path)
     assert project_root(base) == root.resolve()
-    assert history.log_path(base) == root.resolve() / "run-history.jsonl"
+    assert history.log_path(base) == root.resolve() / ".foamscope" / "run-history.jsonl"
     assert history.log_path(base, tmp_path / "x.jsonl") == tmp_path / "x.jsonl"
     assert history.base_case_name(base) == "simulations/annulus"
+
+
+def test_log_at_the_old_place(tmp_path):
+    root, base = make_project(tmp_path)
+    old = root / "run-history.jsonl"
+    old.write_text("")
+    assert history.log_path(base) == old.resolve()            # used while .foamscope/ has none
+    log_event("case-start", base, study="s1", case="a")
+    assert len(read_history(old)) == 1 and not (root / ".foamscope").exists()
+    (root / ".foamscope").mkdir()
+    (root / ".foamscope" / "run-history.jsonl").write_text("")
+    assert history.log_path(base) == root.resolve() / ".foamscope" / "run-history.jsonl"
 
 
 def test_project_root_without_git(tmp_path):
@@ -37,10 +49,10 @@ def test_write_and_read(tmp_path):
     assert rec["base_case"] == "simulations/annulus"
     assert set(rec) == set(history.FIELDS)
 
-    lines = (root / "run-history.jsonl").read_text().splitlines()
+    lines = (root / ".foamscope" / "run-history.jsonl").read_text().splitlines()
     assert len(lines) == 3
     assert json.loads(lines[0])["args"] == "s1 --start previous"
-    records = read_history(root / "run-history.jsonl")
+    records = read_history(root / ".foamscope" / "run-history.jsonl")
     assert [r["event"] for r in records] == ["sweep-start", "case-start", "case-finish"]
     assert records[0]["wall_time_s"] is None
 
@@ -62,7 +74,7 @@ def test_select_and_table(tmp_path):
     log_event("case-start", other, study="s2", case="b", time="2026-12-24T12:00:00-05:00")
     log_event("case-finish", other, study="s2", case="b", status=1, note="did not finish",
               time="2026-12-24T12:00:10-05:00")
-    records = read_history(root / "run-history.jsonl")
+    records = read_history(root / ".foamscope" / "run-history.jsonl")
 
     assert len(select(records, study="s1")) == 2
     assert len(select(records, base_case="other")) == 2

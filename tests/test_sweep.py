@@ -80,7 +80,7 @@ def base_case(tmp_path, monkeypatch):
 
 
 def events(base_case):
-    path = base_case.parent / "run-history.jsonl"
+    path = base_case.parent / ".foamscope" / "run-history.jsonl"
     return [(r["event"], r["case"], r["status"]) for r in map(json.loads, path.read_text().splitlines())]
 
 
@@ -290,7 +290,7 @@ def test_build_only(base_case, capsys):
     assert sweep.run_study("rpm", build_only=True, runner=runner,
                            which=lambda p: None if p == "pimpleFoam" else which(p)) == 0
     assert runner.programs() == ["pyFoamPrepareCase.py"] * 2
-    assert not (base_case.parent / "run-history.jsonl").exists()
+    assert not (base_case.parent / ".foamscope" / "run-history.jsonl").exists()
     assert sweep.run_study("rpm", build_only=True, runner=FakeRunner(), which=which) == 0
     assert "cases/rpm/r100: exists, skipping" in capsys.readouterr().out
     with pytest.raises(SweepError, match="cannot be used with --start previous"):

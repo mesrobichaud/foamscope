@@ -167,10 +167,13 @@ rpm500	-5.0622904e-08
 
 `foamscope.history` keeps one log of every study and case run in a project,
 with timestamps. The project is the git repository that holds the base case
-folders. The log is `run-history.jsonl` at the repository root, so the runs of
-every base case are in one file, and the file is kept when cases are deleted
-or regenerated. Outside a git repository, the log is in the base case folder.
-The file is small, so you can commit it to keep the history with the project.
+folders. The log is `.foamscope/run-history.jsonl` at the repository root, so
+the runs of every base case are in one file, and the file is kept when cases
+are deleted or regenerated. Outside a git repository, the log is in
+`.foamscope/` in the base case folder. A `run-history.jsonl` at the repository
+root itself, where earlier versions kept it, is still used while `.foamscope/`
+has none; move it with `git mv run-history.jsonl .foamscope/`. The file is
+small, so you can commit it to keep the history with the project.
 
 `foam-sweep` (see [Sweep a parameter](#7-sweep-a-parameter)) writes one
 record when a study starts and finishes, and one when each case starts and
@@ -274,9 +277,11 @@ network only. A file such as `/etc/ssh/sshd_config.d/50-hardening.conf` with
 limited to your subnet does the second. Do not forward the SSH port on your
 router. For access from outside, use a VPN such as Tailscale.
 
-**Settings.** Put `foamscope-remote.toml` at the project root (the git
-repository root above the cases). It holds machine-specific settings, so add it
-to `.gitignore`:
+**Settings.** Put `remote.toml` in `.foamscope/` at the project root (the git
+repository root above the cases). It holds machine-specific settings, so add
+`/.foamscope/remote.toml` to `.gitignore`. A `foamscope-remote.toml` at the
+project root itself, where earlier versions kept it, is still read while
+`.foamscope/` has no `remote.toml`. An example:
 
 ```toml
 host = "xeon"                    # ssh host, best an alias in ~/.ssh/config

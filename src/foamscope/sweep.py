@@ -29,7 +29,7 @@ the value of every parameter, after the template's default.parameters, the
 files it includes (#include "file") and the study parameters.
 
 The start and finish of the study and of each solver run are added to the
-project's run-history.jsonl (foamscope.history).
+project's .foamscope/run-history.jsonl (foamscope.history).
 """
 
 import argparse
