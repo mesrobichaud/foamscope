@@ -238,6 +238,15 @@ def test_unfinished_case_stops_the_study(base_case):
         sweep.run_study("rpm", runner=FakeRunner(), which=which)
 
 
+@pytest.mark.parametrize("solver", ["simpleFoam", "SRFSimpleFoam"])
+def test_steady_solver_needs_convergence(tmp_path, solver):
+    log = tmp_path / f"log.{solver}"
+    log.write_text("Time = 5000\n\nEnd\n")
+    assert not sweep.finished(tmp_path, solver)
+    log.write_text("SIMPLE solution converged in 812 iterations\n\nEnd\n")
+    assert sweep.finished(tmp_path, solver)
+
+
 def test_solver_failure(base_case):
     with pytest.raises(SweepError, match="pimpleFoam failed"):
         sweep.run_study("rpm", runner=FakeRunner(fail={"pimpleFoam"}), which=which)

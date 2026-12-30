@@ -15,8 +15,9 @@ Output:
   cases/STUDY/<name>
 
 The solver is the `application` in the template's controlDict. It runs in
-serial. A case is finished when simpleFoam reports convergence, or when any
-other solver reaches its end time ("End" in the log).
+serial. A case is finished when a SIMPLE solver (simpleFoam, SRFSimpleFoam)
+reports convergence, or when any other solver reaches its end time ("End" in
+the log).
 
 Each finished case is then checked with foamscope.steady. A case that fails
 the check gets a warning and a NOT_STEADY file with the report, and is listed
@@ -209,12 +210,12 @@ def case_solver(case, solver):
 
 
 def finished(case, solver):
-    """True if the solver log of `case` shows convergence (simpleFoam) or the end time."""
+    """True if the solver log of `case` shows convergence (simpleFoam, SRFSimpleFoam) or the end time."""
     log = Path(case) / f"log.{solver}"
     if not log.is_file():
         return False
     text = log.read_text(errors="replace")
-    if solver == "simpleFoam":
+    if solver in ("simpleFoam", "SRFSimpleFoam"):
         return "SIMPLE solution converged" in text
     return "End" in text.splitlines()
 
