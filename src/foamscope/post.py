@@ -78,7 +78,11 @@ def diverging_ticks(norm):
 
 def use_style(font_size=9):
     """matplotlib settings for print figures: white background, thin lines,
-    muted axes, vector-friendly fonts."""
+    muted axes, vector-friendly fonts.
+
+    A saved figure is exactly its figure size (no tight bounding box), so a
+    figure made at the page width fits the page. Make the figure with
+    layout="constrained" to keep the labels inside it."""
     import matplotlib as mpl
     from cycler import cycler
 
@@ -86,7 +90,7 @@ def use_style(font_size=9):
         "figure.facecolor": "white",
         "axes.facecolor": "white",
         "savefig.facecolor": "white",
-        "savefig.bbox": "tight",
+        "savefig.bbox": "standard",      # the figure size; "tight" adds 0.1 in on each side
         "savefig.dpi": 300,
         "pdf.fonttype": 42,              # embed TrueType, keeps text editable
         "font.size": font_size,
