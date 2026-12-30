@@ -65,4 +65,5 @@ A new parameter touches `default.parameters`, then `derivedParameters.py` if it 
 
 ## Figure notes
 
-- Figures shall be produced in pdf form to the page width (6.375in) unless otherwise specified. Units shall be written in axis labels using round brackets, e.g., Quantity (units). 
+- Figures shall be produced in pdf form to the page width (6.375in) unless otherwise specified. Units shall be written in axis labels using round brackets, e.g., Quantity (units).
+- A notebook saves its figures in `figures/<notebook name>/` beside it, e.g. `post/misaligned-flow.ipynb` writes to `post/figures/misaligned-flow/`. 
