@@ -29,6 +29,7 @@ import re
 import shlex
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from foamscope import history
@@ -151,12 +152,12 @@ def case_identity(case):
 
 
 def short_name(case):
-    """<base case name>/cases/[<study>/]<name>, or the path as given if it is not in a cases/ folder."""
+    """<base case name>/[<study>/]<name>, or the path as given if it is not in a cases/ folder."""
     resolved = Path(case).resolve()
     if "cases" not in resolved.parts[:-1]:
         return str(case)
     base, study, name = case_identity(case)
-    return "/".join([base.name, "cases", *([study] if study else []), name])
+    return "/".join([base.name, *([study] if study else []), name])
 
 
 def _dict_entry(path, key):
@@ -297,8 +298,19 @@ def write_state(case, state):
     (Path(case) / STATE_NAME).write_text(json.dumps(state, indent=2) + "\n")
 
 
+def _start_time(case):
+    """When the case was started or queued, in seconds, for sorting; cases without a readable time come first."""
+    try:
+        return datetime.fromisoformat(read_state(case)["started"]).timestamp()
+    except (OSError, ValueError, TypeError, KeyError):
+        return float("-inf")
+
+
 def started_cases(root):
-    """Local case folders under `root` that hold a STATE_NAME file."""
+    """Local case folders under `root` that hold a STATE_NAME file, in the order they were started or queued.
+
+    A queue of runs (--after) is then listed in the order it runs.
+    """
     found = []
     for folder, subfolders, files in os.walk(root):
         if STATE_NAME in files:
@@ -306,7 +318,7 @@ def started_cases(root):
             subfolders[:] = []
         else:
             subfolders[:] = sorted(d for d in subfolders if not NOT_CASES.match(d))
-    return found
+    return sorted(found, key=_start_time)
 
 
 # --- Commands ------------------------------------------------------------------------------------------------------
@@ -547,7 +559,7 @@ def main(argv=None):
                   f"process{'es' if state['np'] > 1 else ''}), tmux session {state['session']}")
             if args.after:
                 print(f"it starts when the run of {state['after']} has ended (finished, failed or stopped)")
-            print(f"watch: ssh {state['host']} tail -f {state['remote']}/log.{state['solver']}")
+            #print(f"watch: ssh {state['host']} tail -f {state['remote']}/log.{state['solver']}")
         elif args.command == "pull":
             pull(args.case, cfg, outputs=args.outputs, force=args.force)
             clear_step()

@@ -160,6 +160,22 @@ def test_status_and_finish_record(tmp_path):
     assert remote.started_cases(tmp_path) == [case]
 
 
+def test_started_cases_in_start_order(tmp_path):
+    """Listed by start time, not by name; the label leaves out cases/."""
+    make_case(tmp_path)
+    cases = tmp_path / "simulations" / "annulus" / "cases"
+    times = {"sweep/e050": "2026-12-30T13:28:35-05:00", "sweep/r050": "2026-12-30T13:29:14-05:00",
+             "sweep/e0065": "2026-12-30T13:29:52-05:00", "other/a": "2026-12-30T14:00:00-04:00"}
+    for name, started in times.items():
+        (cases / name).mkdir(parents=True)
+        remote.write_state(cases / name, dict(started=started))
+    (cases / "broken").mkdir()
+    (cases / "broken" / remote.STATE_NAME).write_text("not json")
+    found = remote.started_cases(tmp_path)
+    assert [remote.short_name(c) for c in found] == ["annulus/broken", "annulus/other/a", "annulus/sweep/e050",
+                                                     "annulus/sweep/r050", "annulus/sweep/e0065"]
+
+
 def test_status_running_shows_time_left(tmp_path):
     case = make_case(tmp_path)
     remote.run(case, config(), runner=FakeRunner({"test -e": (1, "")}))
@@ -183,12 +199,12 @@ def test_run_after_waits_then_logs_real_start(tmp_path):
     script = next(i for c, i in fake.calls if c[0] == "ssh" and c[-1].startswith("cat > "))
     assert f"while tmux has-session -t ={first_state['session']} " in script
     assert script.index("has-session") < script.index("pimpleFoam >")
-    assert state["after"] == "annulus/cases/sweep/c1" and state["start_logged"] is False
+    assert state["after"] == "annulus/sweep/c1" and state["start_logged"] is False
     path = tmp_path / ".foamscope" / "run-history.jsonl"
     assert [r["case"] for r in history.read_history(path)] == ["c1"]      # no start record while queued
 
     waiting = FakeRunner({"has-session": (0, f"waiting\nnone\n{remote.LOG_MARK}\n")})
-    assert remote.status([second], runner=waiting)[0][2] == "waiting for annulus/cases/sweep/c1"
+    assert remote.status([second], runner=waiting)[0][2] == "waiting for annulus/sweep/c1"
     with pytest.raises(RemoteError, match="already running"):
         remote.run(second, config(), runner=waiting)
 
