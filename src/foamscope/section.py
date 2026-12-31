@@ -270,9 +270,15 @@ def plot_section(ax, s, values, cmap=None, norm=None, R=None, K=1.0, unit="mm", 
         raise ValueError(f"style must be cells, labelled, lines or filled, not {style!r}")
     edges = [drawn(e) for e in s.edges
              if not magnified or s.view == "r-z" or (R - K * (R - _radius(e, s.view))).min() >= 0.0]
-    ax.add_collection(LineCollection(edges, colors=post.INK, linewidths=0.5))
+    # Round ends: the edges overlap at their joins, which leave no gaps or seams in a pdf.
+    ax.add_collection(LineCollection(edges, colors=post.INK, linewidths=0.5, capstyle="round"))
     ax.set_aspect("equal")
     ax.autoscale_view()
+    # 1 % more on each side, so that the outline at the limits is not cut in half by the axes edge. Not with
+    # ax.margins: contour sets hold the limits at the data (sticky edges).
+    for get, put in ((ax.get_xlim, ax.set_xlim), (ax.get_ylim, ax.set_ylim)):
+        lo, hi = get()
+        put(lo - 0.01 * (hi - lo), hi + 0.01 * (hi - lo))
     ax.grid(False)
     if s.view == "r-theta":
         if magnified:
