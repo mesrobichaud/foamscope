@@ -1,5 +1,5 @@
 """
-section.py -- plane sections of a mesh about the z axis, drawn cell by cell.
+section.py -- plane sections of a mesh about the z axis, drawn cell by cell or as isolines.
 
     from foamscope import post, section
 
@@ -13,11 +13,14 @@ section.py -- plane sections of a mesh about the z axis, drawn cell by cell.
     pc = section.plot_section(ax, s, u_theta, cmap=post.diverging_cmap(),
                               norm=post.diverging_norm(u_theta), R=Ro, K=4)
     fig.colorbar(pc, ax=ax)
+    section.plot_section(ax, s, u_theta, style="labelled", levels=8)    # isolines with their values
 
-Each cut cell is one polygon with its own cell value, so the figure shows the
-real cells with no interpolation, as post.plot_field does for a 2D mesh. R and
-K draw the distance from the wall at radius R K times larger, so that a thin
-gap can be seen.
+Each cut cell is one polygon with its own cell value, so the default figure
+shows the real cells with no interpolation, as post.plot_field does for a 2D
+mesh. The isoline styles average the cell values onto the points of the cut
+(point_values) and split each polygon into triangles (triangles). R and K draw
+the distance from the wall at radius R K times larger, so that a thin gap can
+be seen.
 """
 
 from dataclasses import dataclass
@@ -38,6 +41,8 @@ class Section:
     z: float | None             # height of an r-theta section (m)
     theta: float | None         # angle of an r-z section (degrees, 0 = +x, counter-clockwise seen from +z)
     polygons: list              # vertices of each polygon in plane coordinates, (n, 2) arrays (m)
+    points: np.ndarray          # every point of the cut in plane coordinates, (p, 2) (m)
+    faces: list                 # point indices of each polygon, in the order of polygons
     edges: np.ndarray           # outline of the section: edges of one polygon only, (m, 2, 2) (m)
     centres: np.ndarray         # polygon centres in the mesh coordinates, (n, 3) (m)
     area: np.ndarray            # polygon areas (m^2)
@@ -95,7 +100,8 @@ def cut(mesh, z=None, theta=None, snap=True):
     sizes = plane_cut.compute_cell_sizes(length=False, area=True, volume=False)
     return Section(
         view="r-theta" if d is None else "r-z", z=z0, theta=angle,
-        polygons=[plane[f] for f in faces], edges=plane[_outline(faces)], centres=centres[keep],
+        polygons=[plane[f] for f in faces], points=plane, faces=faces, edges=plane[_outline(faces)],
+        centres=centres[keep],
         area=np.asarray(sizes.cell_data["Area"])[keep],
         data={k: np.asarray(plane_cut.cell_data[k])[keep] for k in plane_cut.cell_data.keys()})
 
@@ -105,6 +111,31 @@ def _outline(faces):
     pairs = np.sort(np.concatenate([np.column_stack([f, np.roll(f, -1)]) for f in faces]), axis=1)
     unique, count = np.unique(pairs, axis=0, return_counts=True)
     return unique[count == 1]
+
+
+def point_values(s, values):
+    """Values given one per polygon of Section s, averaged onto its points, each polygon weighted by its area.
+
+    Returns one value per point of s.points; NaN at points of no polygon (the far half of an r-z cut). A point on a
+    wall gets the mean of the cells beside it, not the wall value."""
+    values = np.asarray(values, dtype=float)
+    owner = np.repeat(np.arange(len(s.faces)), [len(f) for f in s.faces])
+    index = np.concatenate(s.faces)
+    area = np.asarray(s.area, dtype=float)[owner]
+    total = np.bincount(index, weights=area * values[owner], minlength=len(s.points))
+    weight = np.bincount(index, weights=area, minlength=len(s.points))
+    return np.divide(total, weight, out=np.full(len(s.points), np.nan), where=weight > 0.0)
+
+
+def triangles(s):
+    """Each polygon of Section s split into triangles from its first point: (t, 3) point indices into s.points, and
+    the polygon of each triangle. The cut cells are convex, so the triangles cover each polygon exactly."""
+    tri, owner = [], []
+    for k, f in enumerate(s.faces):
+        f = np.asarray(f)
+        tri.append(np.column_stack([np.full(len(f) - 2, f[0]), f[1:-1], f[2:]]))
+        owner.append(np.full(len(f) - 2, k))
+    return np.concatenate(tri), np.concatenate(owner)
 
 
 def _radius(xy, view):
@@ -136,7 +167,44 @@ def in_view(s, R=None, K=1.0):
     return np.array([(R - K * (R - _radius(p, s.view))).mean() >= 0.0 for p in s.polygons])
 
 
-def plot_section(ax, s, values, cmap=None, norm=None, R=None, K=1.0, unit="mm", rasterized=True):
+def contour_levels(values, levels=None, vmin=None, vmax=None, filled=False):
+    """Contour levels for values, one array or a list of arrays (NaN is ignored).
+
+    levels : a list of values, returned as it is; or the number of levels wanted (default 10): the round values
+        within the range of values, about that many, so zero is a level wherever the values change sign. With
+        filled, the smallest and largest value are added as the ends, so the first and last band end at the data
+        and are coloured by the values in them
+    vmin, vmax : replace the smallest and largest value, for example to give two figures the same levels
+    """
+    from matplotlib.ticker import MaxNLocator
+
+    if levels is not None and np.ndim(levels) > 0:
+        return np.asarray(levels, dtype=float)
+    arrays = [np.asarray(values, dtype=float)] if np.ndim(values[0]) == 0 else values
+    lo = min(np.nanmin(a) for a in arrays) if vmin is None else vmin
+    hi = max(np.nanmax(a) for a in arrays) if vmax is None else vmax
+    ticks = MaxNLocator(nbins=levels or 10, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
+    ticks = np.round(ticks, 12) + 0.0           # no -0.0 or 1e-17 in place of zero
+    if filled:
+        return np.concatenate([[lo], ticks[(ticks > lo) & (ticks < hi)], [hi]])
+    return ticks[(ticks >= lo) & (ticks <= hi)]
+
+
+def _triangulation(s, values, shown, drawn):
+    """matplotlib Triangulation of the shown polygons of Section s in drawn coordinates, and the point values on its
+    points. Triangles with a point of no finite value are left out."""
+    from matplotlib.tri import Triangulation
+
+    tri, owner = triangles(s)
+    z = point_values(s, values)
+    tri = tri[shown[owner] & np.isfinite(z[tri]).all(axis=1)]
+    used, local = np.unique(tri, return_inverse=True)     # only the points of these triangles
+    xy = drawn(s.points[used])
+    return Triangulation(xy[:, 0], xy[:, 1], np.reshape(local, tri.shape)), z[used]
+
+
+def plot_section(ax, s, values, cmap=None, norm=None, R=None, K=1.0, unit="mm", rasterized=True, style="cells",
+                 levels=None, lines=True, fmt="%g"):
     """Draw values, one per polygon, on Section s, with the outline of the section in black.
 
     cmap, norm : colormap (default post.sequential_cmap()) and colour normalisation (default the range of values)
@@ -145,9 +213,23 @@ def plot_section(ax, s, values, cmap=None, norm=None, R=None, K=1.0, unit="mm", 
         since the drawn x and y are not true positions. r-z: the axes are cut at the drawn axis, and the r ticks
         are placed at round values of the true radius.
     unit : "mm" or "m", the unit of the drawn coordinates and axis labels
+    rasterized : draw the cells as an image in a pdf (style "cells" only)
+    style : "cells", each polygon filled with its own value; or isolines of the values averaged onto the points
+        (point_values), at levels:
+        "labelled" : dark lines with their values written on them (fmt), negative levels dashed; no colour bar
+        "lines" : lines coloured by cmap and norm, the zero line dark grey
+        "filled" : the bands between levels filled with the colour of their middle value, with the levels drawn as
+            dark grey lines if lines is True. Values outside the levels are drawn in the end colours
+    levels : a list of values, or the number of levels wanted (default 10); see contour_levels (the first and last
+        band of style "filled" end at the data)
+    fmt : format of the labels of style "labelled", as for matplotlib's clabel
 
-    Returns the PolyCollection, for fig.colorbar(...).
+    Returns the artist for fig.colorbar(...): the PolyCollection ("cells"), a ScalarMappable with cmap and norm
+    ("lines"), the filled ContourSet ("filled": a colour bar with one step per band; give fig.colorbar
+    spacing="proportional" so that the end bands are drawn to scale), or the ContourSet of the lines ("labelled",
+    which needs no colour bar).
     """
+    from matplotlib.cm import ScalarMappable
     from matplotlib.collections import LineCollection, PolyCollection
     from matplotlib.ticker import MaxNLocator
 
@@ -159,10 +241,33 @@ def plot_section(ax, s, values, cmap=None, norm=None, R=None, K=1.0, unit="mm", 
 
     values = np.asarray(values, dtype=float)
     shown = in_view(s, R, K) if s.view == "r-theta" else np.ones(len(s.polygons), dtype=bool)
-    pc = PolyCollection([drawn(p) for p, k in zip(s.polygons, shown) if k], array=values[shown],
-                        cmap=cmap or post.sequential_cmap(), norm=norm, edgecolors="face", linewidths=0.2,
-                        rasterized=rasterized)
-    ax.add_collection(pc)
+    cmap = cmap or post.sequential_cmap()
+    if style == "cells":
+        pc = PolyCollection([drawn(p) for p, k in zip(s.polygons, shown) if k], array=values[shown], cmap=cmap,
+                            norm=norm, edgecolors="face", linewidths=0.2, rasterized=rasterized)
+        ax.add_collection(pc)
+    elif style in ("labelled", "lines", "filled"):
+        tri, z = _triangulation(s, values, shown, drawn)
+        lv = contour_levels(values[shown], levels, filled=style == "filled")
+        if style == "labelled":
+            pc = ax.tricontour(tri, z, levels=lv, colors=post.INK, linewidths=0.6, negative_linestyles="dashed")
+            ax.clabel(pc, fmt=fmt, fontsize=6, inline_spacing=2)
+        elif style == "lines":
+            zero = (lv == 0.0).any() and np.nanmin(z) < 0.0 < np.nanmax(z)
+            cs = ax.tricontour(tri, z, levels=lv[lv != 0.0] if zero else lv, cmap=cmap, norm=norm, linewidths=0.9)
+            if zero:
+                ax.tricontour(tri, z, levels=[0.0], colors=post.INK_SECONDARY, linewidths=0.9)
+            pc = ScalarMappable(norm=cs.norm, cmap=cs.cmap)
+        else:
+            seen = z if s.view == "r-theta" else z[tri.x >= 0.0]    # r-z: not the points past the drawn axis
+            below, above = np.nanmin(seen) < lv[0], np.nanmax(seen) > lv[-1]
+            extend = {(False, False): "neither", (True, False): "min", (False, True): "max"}.get((below, above), "both")
+            pc = ax.tricontourf(tri, z, levels=lv, cmap=cmap, norm=norm, extend=extend)
+            if lines:
+                ax.tricontour(tri, z, levels=lv, colors=post.INK_SECONDARY, linewidths=0.4,
+                              negative_linestyles="solid")
+    else:
+        raise ValueError(f"style must be cells, labelled, lines or filled, not {style!r}")
     edges = [drawn(e) for e in s.edges
              if not magnified or s.view == "r-z" or (R - K * (R - _radius(e, s.view))).min() >= 0.0]
     ax.add_collection(LineCollection(edges, colors=post.INK, linewidths=0.5))

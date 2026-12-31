@@ -404,14 +404,40 @@ fig.colorbar(pc, ax=ax)
 along cell faces. Give `snap=False` to cut exactly where you ask. Without `z` or
 `theta`, it cuts through the middle of the mesh height, which is the section of
 a one-cell-thick r-theta mesh. For an r-z wedge, give `theta=0`. The `Section`
-it returns holds the polygons, the outline (walls and other boundaries), the
-polygon centres and areas, and the cell values (`s["U"]`).
+it returns holds the polygons, the points of the cut and the point indices of
+each polygon, the outline (walls and other boundaries), the polygon centres and
+areas, and the cell values (`s["U"]`).
 
 `plot_section` with `R` and `K` draws the distance from the wall at radius `R`
 `K` times larger, so that a thin gap can be seen. The wall keeps its true size.
 In an r-theta section, cells that would be drawn past the axis are left out,
 and `section.in_view(s, R, K)` says which. In an r-z section, the axes are cut
 at the drawn axis, and the tick labels give the true radius.
+
+`style` draws isolines in place of the cells:
+
+| `style` | Drawing | Colour bar |
+|---|---|---|
+| `"cells"` (default) | each cut cell in its own colour | continuous |
+| `"labelled"` | dark lines with their values written on them; negative levels dashed | none |
+| `"lines"` | lines in the colours of `cmap` and `norm`; the zero line dark grey | continuous |
+| `"filled"` | bands between the levels, with the levels as dark grey lines (`lines=False` leaves them out) | one step per band |
+
+```python
+section.plot_section(ax, s, u_theta, style="labelled", levels=8)
+cf = section.plot_section(ax, s, u_theta, cmap=post.diverging_cmap(),
+                          norm=post.diverging_norm(u_theta), style="filled")
+fig.colorbar(cf, ax=ax, spacing="proportional")
+```
+
+`levels` is a list of values or the number of levels wanted (default 10), see
+`section.contour_levels`. The isolines are drawn from the cell values averaged
+onto the points of the cut (`section.point_values`, weighted by cell area), on
+the polygons split into triangles (`section.triangles`). A point on a wall gets
+the mean of the cells beside it, not the wall value, so the line nearest a wall
+can be off by up to half a cell. In the filled style, the first and last band
+end at the smallest and largest value, so they take the colour of the values
+in them; `spacing="proportional"` draws them to scale in the colour bar.
 
 ### Shear-rate distributions
 
